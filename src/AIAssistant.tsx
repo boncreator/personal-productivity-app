@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+import { CalendarDays, Check, ChevronRight, MessageCircle, ShieldCheck, Sparkles } from 'lucide-react';
 import { db, uid, type Activity, type RecordItem } from './db';
 import { cloudConfigured, supabase } from './cloud';
 import { dayNumber } from './logic';
@@ -182,48 +183,61 @@ export default function AIAssistant({
 
   return (
     <section className="card ai-assistant" aria-labelledby="ai-heading">
-      <div className="section-head">
-        <div>
-          <div className="eyebrow">YOUR DAILY PLANNER</div>
-          <h2 id="ai-heading">Plan today with Gemini</h2>
-          <p>Tell Gemini what has changed. Review the plan before applying it.</p>
+      <div className="ai-header">
+        <div className="ai-title-mark" aria-hidden="true">
+          <Sparkles size={20} />
         </div>
+        <div className="ai-heading-copy">
+          <div className="eyebrow">YOUR DAILY PLANNER</div>
+          <h2 id="ai-heading">Make a plan for the day you actually have.</h2>
+          <p>Share what’s changed. Gemini will shape a draft around your time and energy.</p>
+        </div>
+        <span className="ai-powered"><span /> Powered by Gemini</span>
       </div>
       {!cloudConfigured ? (
-        <p>AI features need the account connection to be configured first.</p>
+        <div className="ai-state"><p>AI planning needs an account connection first.</p></div>
       ) : !signedIn ? (
-        <p>
+        <div className="ai-state">
+          <p>
           Sign in under Settings → Your account to plan your day. AI requests are sent only when you submit
           them.
-        </p>
+          </p>
+        </div>
       ) : (
-        <>
-          <div className="ai-task-switch" role="group" aria-label="AI task">
+        <div className="ai-layout">
+          <div className="ai-main">
+          <div className="ai-task-switch" role="group" aria-label="Choose an AI task">
             <button
+              type="button"
               className={task === 'routine_draft' ? 'selected' : ''}
+              aria-pressed={task === 'routine_draft'}
               onClick={() => {
                 setTask('routine_draft');
                 setDraft(null);
                 setAnswer('');
               }}
             >
-              Plan my day
+              <CalendarDays size={17} />
+              <span><strong>Plan my day</strong><small>Build a schedule for today</small></span>
             </button>
             <button
+              type="button"
               className={task === 'coach' ? 'selected' : ''}
+              aria-pressed={task === 'coach'}
               onClick={() => {
                 setTask('coach');
                 setDraft(null);
                 setAnswer('');
               }}
             >
-              Ask the coach
+              <MessageCircle size={17} />
+              <span><strong>Ask the coach</strong><small>Get help with a challenge</small></span>
             </button>
           </div>
           <form className="ai-form" onSubmit={submit}>
             {task === 'routine_draft' && (
-              <label htmlFor="ai-plan-date">
-                Plan date{' '}
+              <label className="ai-date-field" htmlFor="ai-plan-date">
+                <span><CalendarDays size={15} /> Plan for</span>
                 <input
                   id="ai-plan-date"
                   type="date"
@@ -233,8 +247,9 @@ export default function AIAssistant({
                 />
               </label>
             )}
-            <label htmlFor="ai-question">
-              {task === 'coach' ? 'What would you like help with?' : 'What does your day look like?'}
+            <label className="ai-question-label" htmlFor="ai-question">
+              {task === 'coach' ? 'What would you like help with?' : 'What’s on your plate?'}
+              <span>{task === 'coach' ? 'Describe what you’re working through.' : 'Add appointments, priorities, energy levels, or anything that changed.'}</span>
             </label>
             <textarea
               id="ai-question"
@@ -246,28 +261,28 @@ export default function AIAssistant({
                   ? 'For example: how can I make my routine easier to restart?'
                   : 'For example: I have a meeting at 10, need to collect my child at 3, and want a short workout. I’m low on energy today.'
               }
+              rows={5}
               required
             />
-            <p className="ai-privacy">
-              Your description is sent to Google Gemini. Your routine, check-ins, notes and journal entries
-              are not sent. The generated reply is saved in an account usage record to prevent duplicate paid
-              requests.
-            </p>
-            <label className="ai-consent">
-              <input
-                type="checkbox"
-                checked={consent}
-                onChange={(event) => setConsent(event.target.checked)}
-              />{' '}
-              I understand and agree to send this request to Google Gemini.
-            </label>
-            <button
-              className="button"
-              type="submit"
-              disabled={busy || !consent || question.trim().length < 3}
-            >
-              {busy ? 'Planning…' : task === 'coach' ? 'Ask the coach' : 'Build my day'}
-            </button>
+            <div className="ai-privacy"><ShieldCheck size={16} /><p>Your message goes to Gemini. Your routine, check-ins, notes, and journal entries stay private.</p></div>
+            <div className="ai-submit-row">
+              <label className="ai-consent">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(event) => setConsent(event.target.checked)}
+                />
+                <span>I agree to send this message to Google Gemini.</span>
+              </label>
+              <button
+                className="button ai-submit"
+                type="submit"
+                disabled={busy || !consent || question.trim().length < 3}
+              >
+                {busy ? 'Planning…' : task === 'coach' ? 'Ask the coach' : 'Build my day'}
+                {!busy && <ChevronRight size={16} />}
+              </button>
+            </div>
           </form>
           {error && (
             <p className="account-error" role="alert">
@@ -282,29 +297,40 @@ export default function AIAssistant({
           )}
           {draft && (
             <div className="ai-draft" aria-live="polite">
-              <h3>{draft.name}</h3>
-              <p>
-                Review this plan. Applying it affects {dateLabelFor(draftDate || date)} only; your weekly
-                routine and earlier check-ins stay intact.
-              </p>
-              <ul>
+              <div className="ai-draft-head">
+                <div><div className="eyebrow">YOUR DRAFT</div><h3>{draft.name}</h3></div>
+                <span>{dateLabelFor(draftDate || date)}</span>
+              </div>
+              <p>Review the details. Applying this plan changes this date only; your weekly routine stays intact.</p>
+              <ul className="ai-activity-list">
                 {draft.activities.map((item, index) => (
                   <li key={`${item.day}-${item.time}-${index}`}>
-                    {item.time}
-                    {item.endTime ? `–${item.endTime}` : ''} · {item.title}
-                    {item.optional ? ' · flexible' : ''}
+                    <span className="ai-activity-time">{item.time}{item.endTime ? `–${item.endTime}` : ''}</span>
+                    <span className="ai-activity-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
+                    {item.optional && <span className="ai-flexible">Flexible</span>}
                   </li>
                 ))}
               </ul>
-              <button className="button" onClick={() => void applyDraft()}>
-                Use this plan
-              </button>
-              <button className="text-button" onClick={() => setDraft(null)}>
-                Discard plan
-              </button>
+              <div className="ai-draft-actions">
+                <button className="button" onClick={() => void applyDraft()}><Check size={15} /> Use this plan</button>
+                <button className="text-button" onClick={() => setDraft(null)}>Discard draft</button>
+              </div>
             </div>
           )}
-        </>
+          </div>
+          <aside className="ai-guide" aria-label="Planning guidance">
+            <div className="ai-guide-mark"><Sparkles size={17} /></div>
+            <div className="eyebrow">A LITTLE GUIDANCE</div>
+            <h3>Real life belongs in the plan.</h3>
+            <p>Tell us what’s fixed, what matters most, and how much energy you have. The draft is yours to review and adjust.</p>
+            <div className="ai-guide-divider" />
+            <div className="ai-guide-steps">
+              <div><span>01</span><p>Describe the day ahead</p></div>
+              <div><span>02</span><p>Review your draft</p></div>
+              <div><span>03</span><p>Apply only if it feels right</p></div>
+            </div>
+          </aside>
+        </div>
       )}
     </section>
   );
