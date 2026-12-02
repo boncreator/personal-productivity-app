@@ -1,15 +1,22 @@
 import type { Activity, Entry, RecordItem } from './db';
 
 export const dayNumber = (date: string) => ((new Date(`${date}T12:00:00`).getDay() + 6) % 7) + 1;
+export const occursOnDate = (activity: Activity, date: string) =>
+  activity.active &&
+  activity.day === dayNumber(date) &&
+  (!activity.oneOffDate || activity.oneOffDate === date) &&
+  !activity.excludedDates?.includes(date);
 export const dateOffset = (date: string, offset: number) => {
   const d = new Date(`${date}T12:00:00`);
   d.setDate(d.getDate() + offset);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+/** Return a new list in clock order; retain the saved order for equal start times. */
+export function sortActivitiesByTime<T extends Pick<Activity, 'time' | 'sort'>>(activities: T[]): T[] {
+  return [...activities].sort((a, b) => a.time.localeCompare(b.time) || a.sort - b.sort);
+}
 export const dailyProgress = (activities: Activity[], records: RecordItem[], date: string) => {
-  const scheduled = activities.filter(
-    (a) => a.day === dayNumber(date) && a.active && (!a.oneOffDate || a.oneOffDate === date) && !a.optional,
-  );
+  const scheduled = activities.filter((a) => occursOnDate(a, date) && !a.optional);
   const done = scheduled.filter((a) =>
     records.some(
       (r) => r.date === date && r.activityId === a.id && ['completed', 'minimum'].includes(r.status),
@@ -28,14 +35,7 @@ export function activityRate(
     total = 0;
   for (let n = 1; n <= daysBack; n++) {
     const date = dateOffset(today, -n);
-    for (const a of activities.filter(
-      (x) =>
-        x.active &&
-        !x.optional &&
-        x.day === dayNumber(date) &&
-        (!x.oneOffDate || x.oneOffDate === date) &&
-        match(x),
-    )) {
+    for (const a of activities.filter((x) => occursOnDate(x, date) && !x.optional && match(x))) {
       const r = records.find((x) => x.date === date && x.activityId === a.id);
       if (!r || r.status === 'skipped') continue;
       total++;
@@ -53,13 +53,7 @@ export function scheduledStreak(
   let count = 0;
   for (let n = 0; n < 365; n++) {
     const date = dateOffset(today, -n),
-      scheduled = activities.filter(
-        (a) =>
-          a.active &&
-          a.category === 'foresite' &&
-          a.day === dayNumber(date) &&
-          (!a.oneOffDate || a.oneOffDate === date),
-      );
+      scheduled = activities.filter((a) => occursOnDate(a, date) && a.category === 'foresite');
     if (!scheduled.length) continue;
     const happened = scheduled.every((a) =>
       records.some(
@@ -89,34 +83,19 @@ type HabitDefinition = {
   entry?: (e: Entry) => boolean;
 };
 export const HABITS: HabitDefinition[] = [
-  { id: 'wake', name: 'Wake up on time', match: (a: Activity) => /wake up/i.test(a.title) },
-  { id: 'movement', name: 'Morning movement', match: (a: Activity) => a.category === 'health' },
-  { id: 'foresite', name: 'Foresite deep work', match: (a: Activity) => a.category === 'foresite' },
+  { id: 'wake', name: 'Start of day', match: (a: Activity) => /start the day|wake up/i.test(a.title) },
+  { id: 'movement', name: 'Movement', match: (a: Activity) => a.category === 'health' },
+  { id: 'foresite', name: 'Focus sessions', match: (a: Activity) => a.category === 'foresite' },
+  { id: 'learning', name: 'Learning', match: (a: Activity) => a.category === 'learning' },
   {
-    id: 'communication',
-    name: 'Communication & sales',
-    match: (a: Activity) => a.category === 'learning' && /communication|sales|pitch|outreach/i.test(a.title),
+    id: 'planning',
+    name: 'Planning',
+    match: (a: Activity) => a.category === 'planning' || /plan/i.test(a.title),
   },
   {
-    id: 'software',
-    name: 'Software / CS study',
-    match: (a: Activity) =>
-      a.category === 'learning' && /software|computer science|study block/i.test(a.title),
-  },
-  {
-    id: 'forex',
-    name: 'Forex learning journal',
-    match: (a: Activity) => a.category === 'forex',
-    entry: (e: Entry) => e.type === 'forexJournal',
-  },
-  { id: 'planning', name: 'Daily planning', match: (a: Activity) => /plan|wind down/i.test(a.title) },
-  { id: 'sleep', name: 'Sleep routine', match: (a: Activity) => /sleep|early night/i.test(a.title) },
-  {
-    id: 'content',
-    name: 'TikTok content creation',
-    match: (a: Activity) => a.category === 'learning' && /social content|tiktok/i.test(a.title),
-    entry: (e: Entry) =>
-      e.type === 'video' && ['Recorded', 'Editing', 'Ready to post', 'Published'].includes(e.status),
+    id: 'sleep',
+    name: 'Rest and wind down',
+    match: (a: Activity) => a.category === 'wellbeing' && /rest|wind down|sleep/i.test(a.title),
   },
 ];
 export function getHabitStats(
@@ -128,14 +107,7 @@ export function getHabitStats(
   return HABITS.map((h) => {
     const dates = Array.from({ length: 365 }, (_, i) => dateOffset(today, i - 364));
     const daily = dates.map((date) => {
-      const scheduled = activities.filter(
-        (a) =>
-          a.active &&
-          !a.optional &&
-          a.day === dayNumber(date) &&
-          (!a.oneOffDate || a.oneOffDate === date) &&
-          h.match(a),
-      );
+      const scheduled = activities.filter((a) => occursOnDate(a, date) && !a.optional && h.match(a));
       const matchingEntries = entries.filter((e) => e.date === date && h.entry?.(e));
       const matched = records.filter((r) => r.date === date && scheduled.some((a) => a.id === r.activityId));
       const done =
@@ -174,10 +146,7 @@ export function getHabitStats(
     for (const d of [...daily].reverse()) {
       if (!d.scheduled) continue;
       if (d.date === today && !d.logged) {
-        const task = activities.find(
-          (a) =>
-            a.active && a.day === dayNumber(today) && (!a.oneOffDate || a.oneOffDate === today) && h.match(a),
-        );
+        const task = activities.find((a) => occursOnDate(a, today) && h.match(a));
         if (
           task &&
           task.time >
@@ -212,36 +181,26 @@ export type Recommendation = {
   priority: number;
 };
 export const RECOMMENDATION_THRESHOLDS = {
-  foresiteMissedSessions: 3,
+  focusMissedSessions: 3,
   sleepMissesInThirtyDays: 4,
-  forexMissesInSevenDays: 2,
-  studyMissesInThirtyDays: 3,
+  movementMissesInSevenDays: 2,
+  learningMissesInThirtyDays: 3,
   burnoutRateDrop: 0.2,
   burnoutMissedActivities: 3,
-  tiktokWeeklyTarget: 3,
 } as const;
 const goals: [string, number][] = [
   ['foresite', 5],
-  ['interview', 1],
-  ['video', 3],
-  ['post', 1],
-  ['study', 2],
-  ['forexWeekly', 1],
-  ['forexJournal', 4],
-  ['savings', 1],
+  ['study', 3],
+  ['movement', 3],
+  ['review', 1],
 ];
 export function makeRecommendation(
   records: RecordItem[],
   activities: Activity[],
   entries: Entry[],
   today: string,
-  paydayDate?: string,
 ): Recommendation {
-  const expected = (activity: Activity, date: string) =>
-    activity.active &&
-    !activity.optional &&
-    activity.day === dayNumber(date) &&
-    (!activity.oneOffDate || activity.oneOffDate === date);
+  const expected = (activity: Activity, date: string) => occursOnDate(activity, date) && !activity.optional;
   const occurrence = (a: Activity, date: string) =>
     records.find((r) => r.date === date && r.activityId === a.id);
   const isDone = (r?: RecordItem) => !!r && ['completed', 'minimum'].includes(r.status);
@@ -264,12 +223,12 @@ export function makeRecommendation(
   };
   const stats7 = scheduledStats(7),
     stats30 = scheduledStats(30);
-  const foresiteDates = days(8)
+  const focusDates = days(8)
     .filter((date) => activities.some((a) => expected(a, date) && a.category === 'foresite'))
-    .slice(0, RECOMMENDATION_THRESHOLDS.foresiteMissedSessions);
-  const threeForesiteMisses =
-    foresiteDates.length === RECOMMENDATION_THRESHOLDS.foresiteMissedSessions &&
-    foresiteDates.every((date) =>
+    .slice(0, RECOMMENDATION_THRESHOLDS.focusMissedSessions);
+  const threeFocusMisses =
+    focusDates.length === RECOMMENDATION_THRESHOLDS.focusMissedSessions &&
+    focusDates.every((date) =>
       activities
         .filter((a) => expected(a, date) && a.category === 'foresite')
         .every((a) => occurrence(a, date)?.status === 'missed'),
@@ -278,34 +237,32 @@ export function makeRecommendation(
     (n, date) =>
       n +
       activities
-        .filter((a) => expected(a, date) && (/sleep|early night/i.test(a.title) || a.category === 'sleep'))
-        .filter((a) => {
-          const r = occurrence(a, date);
-          return date !== today && r?.status === 'missed';
-        }).length,
-    0,
-  );
-  const forexMisses = days(7).reduce(
-    (n, date) =>
-      n +
-      activities
-        .filter((a) => expected(a, date) && a.category === 'forex')
-        .filter((a) => {
-          const r = occurrence(a, date);
-          return date !== today && r?.status === 'missed';
-        }).length,
-    0,
-  );
-  const studyMisses = days(30).reduce(
-    (n, date) =>
-      n +
-      activities
         .filter(
           (a) =>
-            expected(a, date) &&
-            a.category === 'learning' &&
-            /study|software|computer science|skill/i.test(a.title),
+            occursOnDate(a, date) && (/sleep|early night|wind down/i.test(a.title) || a.category === 'sleep'),
         )
+        .filter((a) => {
+          const r = occurrence(a, date);
+          return date !== today && r?.status === 'missed';
+        }).length,
+    0,
+  );
+  const movementMisses = days(7).reduce(
+    (n, date) =>
+      n +
+      activities
+        .filter((a) => expected(a, date) && a.category === 'health')
+        .filter((a) => {
+          const r = occurrence(a, date);
+          return date !== today && r?.status === 'missed';
+        }).length,
+    0,
+  );
+  const learningMisses = days(30).reduce(
+    (n, date) =>
+      n +
+      activities
+        .filter((a) => occursOnDate(a, date) && a.category === 'learning')
         .filter((a) => {
           const r = occurrence(a, date);
           return date !== today && r?.status === 'missed';
@@ -319,14 +276,8 @@ export function makeRecommendation(
   };
   const week = weekStart(today),
     weekEntries = entries.filter((e) => (e.weekStart || weekStart(e.date)) === week);
-  const count = (type: string) =>
-    weekEntries.filter(
-      (e) => (e.type === type || e.goalType === type) && (type !== 'video' || e.status === 'Published'),
-    ).length;
-  const savingsDue = !!paydayDate && weekStart(paydayDate) === week;
-  const targetAchievement = goals.every(([type, target]) =>
-    type === 'savings' ? !savingsDue || count(type) >= target : count(type) >= target,
-  );
+  const count = (type: string) => weekEntries.filter((e) => e.type === type || e.goalType === type).length;
+  const targetAchievement = goals.every(([type, target]) => count(type) >= target);
   if (sleepMisses >= RECOMMENDATION_THRESHOLDS.sleepMissesInThirtyDays)
     return {
       ruleId: 'sleep',
@@ -348,13 +299,13 @@ export function makeRecommendation(
       reason: `Scheduled completion fell from ${Math.round(stats30.rate * 100)}% over 30 days to ${Math.round(stats7.rate * 100)}% over 7 days.`,
       priority: 1,
     };
-  if (threeForesiteMisses)
+  if (threeFocusMisses)
     return {
-      ruleId: 'foresite',
-      title: 'Make Foresite easier to return to.',
+      ruleId: 'focus',
+      title: 'Make focus easier to return to.',
       message:
-        'Your Foresite consistency has dropped. Try the 30-minute minimum session, and move the block earlier if that helps.',
-      reason: 'Three scheduled days passed without a Foresite session.',
+        'Your focus sessions have been hard to start. Try a shorter session or move the block to a time that fits better.',
+      reason: 'Three planned focus sessions were missed.',
       priority: 2,
     };
   if (stats7.missed >= 4)
@@ -366,44 +317,34 @@ export function makeRecommendation(
       reason: `${stats7.missed} scheduled activities were missed or left incomplete in the last 7 days.`,
       priority: 3,
     };
-  if (forexMisses >= RECOMMENDATION_THRESHOLDS.forexMissesInSevenDays)
+  if (movementMisses >= RECOMMENDATION_THRESHOLDS.movementMissesInSevenDays)
     return {
-      ruleId: 'forex',
-      title: 'Simplify the market review.',
-      message: 'Consider consolidating your educational market reviews into Saturday’s weekly review.',
-      reason: `${forexMisses} scheduled educational reviews were missed this week.`,
+      ruleId: 'movement',
+      title: 'Make movement easier to fit in.',
+      message: 'Try a shorter walk or stretch, or choose a time that gives your day more room.',
+      reason: `${movementMisses} scheduled movement sessions were missed this week.`,
       priority: 4,
     };
-  if (studyMisses >= RECOMMENDATION_THRESHOLDS.studyMissesInThirtyDays)
+  if (learningMisses >= RECOMMENDATION_THRESHOLDS.learningMissesInThirtyDays)
     return {
-      ruleId: 'study',
-      title: 'Connect study to the build.',
-      message: 'Consider connecting your study sessions to the next feature you need to build in Foresite.',
-      reason: `${studyMisses} scheduled skill sessions were missed over the last 30 days.`,
-      priority: 5,
-    };
-  if (count('video') < RECOMMENDATION_THRESHOLDS.tiktokWeeklyTarget)
-    return {
-      ruleId: 'content',
-      title: 'Capture a little of the process.',
-      message:
-        'You are behind your weekly content target. Capture a short clip during tomorrow’s Foresite session.',
-      reason: `${count('video')} of ${RECOMMENDATION_THRESHOLDS.tiktokWeeklyTarget} videos are published this week.`,
+      ruleId: 'learning',
+      title: 'Give learning a smaller start.',
+      message: 'Try a shorter session or connect the session to one question you want to answer.',
+      reason: `${learningMisses} scheduled learning sessions were missed over the last 30 days.`,
       priority: 6,
     };
   if (targetAchievement)
     return {
       ruleId: 'stretch',
       title: 'You kept the promises you made.',
-      message:
-        'You achieved your weekly targets. Consider adding one additional customer interview next week.',
+      message: 'You achieved your weekly targets. Keep the pace sustainable or leave room to rest.',
       reason: 'Every weekly target has been reached.',
       priority: 7,
     };
   return {
     ruleId: 'steady',
     title: 'Keep the next step small.',
-    message: 'Choose one clear task for your next Foresite session and leave a note about where to pick up.',
+    message: 'Choose one clear task for your next focus session and leave a note about where to pick up.',
     reason: stats30.total
       ? `${Math.round(stats30.rate * 100)}% of scheduled activity was completed or intentionally kept light over 30 days.`
       : 'Your records are just getting started; recommendations will adapt as you log activity.',
@@ -440,6 +381,11 @@ export function validateBackup(value: unknown): value is {
         typeof a.category === 'string' &&
         a.category.length <= 80 &&
         typeof a.active === 'boolean' &&
+        (a.oneOffDate === undefined || /^\d{4}-\d{2}-\d{2}$/.test(a.oneOffDate)) &&
+        (a.excludedDates === undefined ||
+          (Array.isArray(a.excludedDates) &&
+            a.excludedDates.every((d: unknown) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))) &&
+        (a.source === undefined || ['manual', 'ai'].includes(a.source)) &&
         typeof a.sort === 'number',
     ) &&
     unique(x.records) &&

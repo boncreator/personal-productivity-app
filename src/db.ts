@@ -4,6 +4,8 @@ export type Activity = {
   id: string;
   day: number;
   oneOffDate?: string;
+  excludedDates?: string[];
+  source?: 'manual' | 'ai';
   title: string;
   description: string;
   time: string;
@@ -60,63 +62,43 @@ export class RhythmDB extends Dexie {
 }
 export const db = new RhythmDB();
 const weekdayRows: [string, string, string, string, boolean?][] = [
-  ['06:00', 'Wake up and drink water', 'Start gently; hydrate before the day begins.', 'wellbeing'],
-  ['06:05', 'Movement', 'Exercise Mon/Wed/Fri; walk or stretch Tue/Thu.', 'health'],
-  ['06:35', 'Get ready', 'Shower, breakfast and prepare to leave.', 'wellbeing'],
-  [
-    '07:00',
-    'Morning commute',
-    'Sales, communication or business podcast. Keep flexible with commute time.',
-    'learning',
-    true,
-  ],
-  ['07:30', 'Work at Shepco', 'Focused workday.', 'work'],
-  ['12:30', 'Lunch learning', 'Spend 20 minutes reading or capturing notes.', 'learning', true],
-  ['17:00', 'Evening commute', 'Audio learning or rest, depending on the day.', 'learning', true],
-  ['18:00', 'Dinner & decompress', 'Eat, rest and transition out of work.', 'wellbeing'],
-  [
-    '19:00',
-    'Foresite deep work',
-    'Protected development time. Two hours standard; 30 minutes is a valid minimum day.',
-    'foresite',
-  ],
-  ['21:00', 'Skill rotation', 'Develop the skill that supports this week’s Foresite progress.', 'learning'],
-  ['21:40', 'Forex review & journal', 'Educational observation and journaling only.', 'forex'],
-  ['22:10', 'Plan & wind down', 'Choose tomorrow’s three priorities, then wind down.', 'wellbeing'],
-  ['22:30', 'Sleep', 'Protect your recovery.', 'wellbeing'],
-];
-const skills = [
-  'Communication & sales: rehearse the Foresite pitch, draft outreach and prepare social content.',
-  'Software development, computer science and the next Foresite technology.',
-  'Communication & sales: pitch practice, a short build update and TikTok editing.',
-  'Software engineering and computer science coursework.',
-  'Friday weekly review, then rest.',
+  ['07:00', 'Start the day', 'Begin with a small, repeatable morning routine.', 'wellbeing'],
+  ['07:30', 'Movement', 'Choose a form of movement that suits your day.', 'health'],
+  ['08:00', 'Get ready', 'Prepare for the day ahead.', 'wellbeing'],
+  ['09:00', 'Focus block', 'Work on one important task without distractions.', 'foresite'],
+  ['10:30', 'Break', 'Step away and reset.', 'wellbeing', true],
+  ['11:00', 'Work or study', 'Continue with your planned priorities.', 'work'],
+  ['13:00', 'Lunch', 'Take time to eat and recharge.', 'wellbeing'],
+  ['14:00', 'Learning block', 'Spend time building a useful skill.', 'learning', true],
+  ['16:00', 'Wrap up', 'Capture progress and note what comes next.', 'planning'],
+  ['18:00', 'Personal time', 'Make room for rest, friends, or family.', 'wellbeing'],
+  ['20:30', 'Plan tomorrow', 'Choose a few priorities for the next day.', 'planning'],
+  ['21:00', 'Wind down', 'Make space for a restful evening.', 'wellbeing'],
 ];
 const endTimes: Record<number, Record<number, string>> = {
-  1: { 1: '06:35', 2: '06:55', 4: '17:00', 8: '21:00', 9: '21:40', 10: '22:10', 11: '22:30' },
-  2: { 1: '06:35', 2: '06:55', 4: '17:00', 8: '21:00', 9: '21:40', 10: '22:10', 11: '22:30' },
-  3: { 1: '06:35', 2: '06:55', 4: '17:00', 8: '21:00', 9: '21:40', 10: '22:10', 11: '22:30' },
-  4: { 1: '06:35', 2: '06:55', 4: '17:00', 8: '21:00', 9: '21:40', 10: '22:10', 11: '22:30' },
-  5: { 1: '06:35', 2: '06:55', 4: '17:00', 8: '21:00', 9: '21:40', 10: '22:10', 11: '22:30' },
-  6: { 1: '09:00', 2: '12:30', 3: '15:00', 4: '15:30', 5: '16:30' },
-  7: { 1: '15:00', 2: '16:30', 3: '17:00' },
+  1: { 1: '08:00', 3: '10:30', 7: '16:00', 10: '21:00' },
+  2: { 1: '08:00', 3: '10:30', 7: '16:00', 10: '21:00' },
+  3: { 1: '08:00', 3: '10:30', 7: '16:00', 10: '21:00' },
+  4: { 1: '08:00', 3: '10:30', 7: '16:00', 10: '21:00' },
+  5: { 1: '08:00', 3: '10:30', 7: '16:00', 10: '21:00' },
+  6: { 1: '10:00', 2: '12:00', 3: '15:00', 4: '17:00' },
+  7: { 1: '12:00', 2: '14:00', 3: '15:00' },
 };
 const weekendRows: Record<number, [string, string, string, string][]> = {
   6: [
-    ['07:00', 'Wake up', 'A relaxed start to the weekend.', 'wellbeing'],
-    ['08:00', 'Gym / longer workout', 'Move at a comfortable pace.', 'health'],
-    ['09:30', 'Foresite deep work', 'Build or speak with customers.', 'foresite'],
-    ['13:30', 'Forex weekly review & planning', 'Educational review and journaling.', 'forex'],
-    ['15:00', 'Old Mutual online work', 'Scheduled work block.', 'work'],
-    ['15:30', 'Admin & client work', 'Starlink, website clients, invoices and outreach.', 'work'],
-    ['18:00', 'Friends, family & recreation', 'Enjoy your evening.', 'wellbeing'],
+    ['08:00', 'Easy start', 'Ease into the weekend.', 'wellbeing'],
+    ['09:00', 'Movement', 'Choose an activity you enjoy.', 'health'],
+    ['10:00', 'Focus block', 'Make progress on a personal priority.', 'foresite'],
+    ['12:00', 'Lunch and rest', 'Take a proper break.', 'wellbeing'],
+    ['14:00', 'Home and life admin', 'Handle a few practical tasks.', 'work'],
+    ['16:00', 'Open time', 'Keep this time flexible.', 'wellbeing'],
   ],
   7: [
-    ['08:00', 'Rest & relaxation', 'Sunday morning is protected rest time.', 'wellbeing'],
-    ['14:00', 'Weekly planning', 'Review the week and set your priorities.', 'planning'],
-    ['15:00', 'Study block', 'A focused block for coursework or technical learning.', 'learning'],
-    ['16:30', 'Prepare for the week', 'Clothes, food and charge devices.', 'planning'],
-    ['21:30', 'Early night', 'Give yourself room to recover.', 'wellbeing'],
+    ['08:00', 'Rest', 'Keep the morning open for recovery.', 'wellbeing'],
+    ['13:00', 'Weekly review', 'Notice what worked and what needs to change.', 'planning'],
+    ['14:00', 'Learning block', 'Spend time on a skill or subject you care about.', 'learning'],
+    ['16:00', 'Prepare for the week', 'Make the next few days easier.', 'planning'],
+    ['21:00', 'Wind down', 'Give yourself room to recover.', 'wellbeing'],
   ],
 };
 export function buildDefaultRoutine(day: number): Activity[] {
@@ -124,7 +106,7 @@ export function buildDefaultRoutine(day: number): Activity[] {
     return weekdayRows.map((r, i) => ({
       id: `d${day}-${i}`,
       day,
-      title: i === 9 ? skills[day - 1] : r[1],
+      title: r[1],
       description: r[2],
       time: r[0],
       endTime: endTimes[day]?.[i],

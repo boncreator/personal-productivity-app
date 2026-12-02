@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import {
-  Activity,
   CalendarDays,
   Check,
   ChevronDown,
@@ -12,7 +11,6 @@ import {
   Home,
   Lightbulb,
   Menu,
-  MessageCircle,
   MoreHorizontal,
   Plus,
   Settings,
@@ -20,7 +18,6 @@ import {
   Target,
   TrendingUp,
   Upload,
-  Video,
   BookOpen,
   Code2,
   Sun,
@@ -28,6 +25,7 @@ import {
   ArrowUpRight,
   Download,
   RotateCcw,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { db, seed, iso, weekStart, uid, type Activity as RoutineActivity, type RecordItem } from './db';
@@ -38,37 +36,36 @@ import {
   activityRate,
   scheduledStreak,
   getHabitStats,
+  sortActivitiesByTime,
 } from './logic';
 import HabitTracker from './HabitTracker';
 import WeeklySummary from './WeeklySummary';
 const AnalyticsChart = lazy(() => import('./AnalyticsChart'));
-type Tab = 'Home' | 'Routine' | 'Goals' | 'Insights' | 'Settings';
+const CloudAccount = lazy(() => import('./CloudAccount'));
+const AIAssistant = lazy(() => import('./AIAssistant'));
+type Tab = 'Home' | 'Plan' | 'Routine' | 'Goals' | 'Insights' | 'Settings';
 const goalDefs = [
-  ['Foresite sessions', 5, 'foresite'],
-  ['Customer interviews', 1, 'interview'],
-  ['TikTok videos posted', 3, 'video'],
-  ['Written posts / outreach', 1, 'post'],
-  ['Software / CS study', 2, 'study'],
-  ['Forex weekly review', 1, 'forexWeekly'],
-  ['Forex journal entries', 4, 'forexJournal'],
-  ['Savings transfer', 1, 'savings'],
+  ['Focus sessions', 5, 'foresite'],
+  ['Learning sessions', 3, 'study'],
+  ['Movement sessions', 3, 'movement'],
+  ['Weekly reviews', 1, 'review'],
 ] as const;
 const rules = [
-  'Minimum viable day: complete at least 30 minutes of Foresite on draining days.',
+  'Choose a small version of an important task for low energy days.',
   'Never miss two days in a row.',
   'Protect one real rest half-day every week.',
-  'No phone during Foresite deep work.',
+  'Reduce distractions during focused work.',
   'Conduct a Friday weekly review.',
   'Adjust the routine monthly rather than daily.',
   'Sleep is non-negotiable.',
-  'If something must be cut, cut the skill block or optional market review before cutting sleep.',
+  'When a day gets busy, protect rest and keep the task list short.',
 ];
 const tips = [
   'Start small.',
   'Prepare the night before.',
   'Keep the phone away during deep work.',
-  'Record content while building.',
-  'Use commute time for audio learning.',
+  'Capture small wins so you can see progress over time.',
+  'Use short breaks to reset your attention.',
   'Maintain a daily win log.',
   'Rest intentionally.',
   'Evaluate progress weekly rather than daily.',
@@ -89,13 +86,21 @@ export default function App() {
     [reviewWeek, setReviewWeek] = useState(weekStart(iso())),
     [win, setWin] = useState(''),
     [dark, setDark] = useState(true),
-    [chartRange, setChartRange] = useState(7);
+    [chartRange, setChartRange] = useState(7),
+    [accountMounted, setAccountMounted] = useState(false);
   const today = iso();
   const selected = new Date(`${date}T12:00:00`);
   const day = ((selected.getDay() + 6) % 7) + 1;
-  const active = activities
-    .filter((a) => a.day === day && a.active && (!a.oneOffDate || a.oneOffDate === date))
-    .sort((a, b) => a.sort - b.sort);
+  const active = sortActivitiesByTime(
+    activities.filter(
+      (a) =>
+        a.day === day &&
+        a.active &&
+        (!a.oneOffDate || a.oneOffDate === date) &&
+        !a.excludedDates?.includes(date),
+    ),
+  );
+  const focusActivity = active.find((a) => a.category === 'foresite');
   const shownRecords = records.filter((r) => r.date === date);
   const required = active.filter((a) => !a.optional);
   const priorities = [...required]
@@ -113,7 +118,7 @@ export default function App() {
   const week = weekStart(today);
   const weekEntries = entries.filter((e) => e.weekStart === week || weekStart(e.date || today) === week);
   const rec = useMemo(
-    () => makeRecommendation(records, activities, entries, today, settings.paydayDate),
+    () => makeRecommendation(records, activities, entries, today),
     [records, activities, entries, today],
   );
   const habitStats = useMemo(
@@ -122,6 +127,9 @@ export default function App() {
   );
   const recommendationId = `recommendation-${today}-${rec.ruleId}`;
   const recommendationDismissed = entries.some((e) => e.id === recommendationId && e.dismissedAt);
+  useEffect(() => {
+    if (tab === 'Settings') setAccountMounted(true);
+  }, [tab]);
   const greeting =
     new Date().getHours() < 12
       ? 'Good morning'
@@ -137,9 +145,10 @@ export default function App() {
     setDark(saved.theme !== 'light');
     const w = await db.entries.get(`win-${today}`);
     setWin(w?.description || '');
+    window.dispatchEvent(new Event('local-data-changed'));
   };
   useEffect(() => {
-    seed().then(refresh);
+    refresh();
   }, []);
   useEffect(() => {
     if (!activities.length || entries.some((e) => e.id === recommendationId)) return;
@@ -163,7 +172,7 @@ export default function App() {
       return () => clearTimeout(t);
     }
   }, [toast]);
-  const saveRecord = async (a: RoutineActivity, status: string) => {
+  const saveRecord = async (a: RoutineActivity, status: RecordItem['status']) => {
     const id = `${date}-${a.id}`;
     await db.records.put({
       id,
@@ -171,21 +180,25 @@ export default function App() {
       activityId: a.id,
       title: a.title,
       category: a.category,
-      status: status as any,
+      status,
       completedAt: ['completed', 'minimum'].includes(status) ? new Date().toISOString() : undefined,
     });
     await refresh();
   };
   const toggle = async (a: RoutineActivity) => {
     const r = shownRecords.find((x) => x.activityId === a.id);
-    await saveRecord(a, r && ['completed', 'minimum'].includes(r.status) ? '' : 'completed');
+    if (r && ['completed', 'minimum'].includes(r.status)) {
+      await db.records.delete(r.id);
+      await refresh();
+      return;
+    }
+    await saveRecord(a, 'completed');
   };
   const addAchievement = async (type: string, desc = '') => {
     await db.entries.add({
       id: uid(),
       type,
       goalType: type,
-      status: type === 'video' ? 'Published' : undefined,
       date: today,
       weekStart: week,
       description: desc || `Completed ${type.replace(/[A-Z]/g, ' $&').toLowerCase()}`,
@@ -195,14 +208,12 @@ export default function App() {
     setToast('Added to this week');
     setQuick('');
   };
-  const count = (t: string) =>
-    weekEntries.filter(
-      (e) => (e.type === t || e.goalType === t) && (t !== 'video' || e.status === 'Published'),
-    ).length;
+  const count = (t: string) => weekEntries.filter((e) => e.type === t || e.goalType === t).length;
   const changeTheme = async () => {
     const value = !dark;
     setDark(value);
     await db.settings.put({ ...settings, id: 'app', theme: value ? 'dark' : 'light' });
+    window.dispatchEvent(new Event('local-data-changed'));
   };
   const title =
     tab === 'Home'
@@ -211,9 +222,11 @@ export default function App() {
         ? 'Today, in your own time'
         : tab === 'Goals'
           ? 'A week that adds up'
-          : tab === 'Insights'
-            ? 'Patterns, not pressure'
-            : 'Your space';
+          : tab === 'Plan'
+            ? 'A plan that fits today'
+            : tab === 'Insights'
+              ? 'Patterns, not pressure'
+              : 'Your space';
   return (
     <div className={`app ${dark ? 'dark' : 'light'}`}>
       <header className="topbar">
@@ -225,8 +238,8 @@ export default function App() {
             foresite<span className="brand-tag">YOUR RHYTHM</span>
           </span>
         </div>
-        <button className="avatar" onClick={() => setTab('Settings')}>
-          M
+        <button className="avatar" aria-label="Open settings" onClick={() => setTab('Settings')}>
+          {settings.displayName?.trim()?.charAt(0)?.toUpperCase() || '?'}
         </button>
       </header>
       <main className="main">
@@ -236,7 +249,7 @@ export default function App() {
           )}{' '}
           <span className="dot-sep">·</span> WEEK OF {week}
         </div>
-        <h1>{tab === 'Home' ? `${greeting}, M.` : title}</h1>
+        <h1>{tab === 'Home' ? greeting : title}</h1>
         <p className="subtitle">
           {tab === 'Home'
             ? 'A little progress, repeated. That’s how things get built.'
@@ -244,10 +257,43 @@ export default function App() {
               ? 'A steady framework. Room for real life.'
               : tab === 'Goals'
                 ? 'Keep the promises you made to yourself.'
-                : tab === 'Insights'
-                  ? 'See what’s working, and what needs a softer touch.'
-                  : 'A private space, built around the way you work.'}
+                : tab === 'Plan'
+                  ? 'Tell Gemini what today looks like. Review the plan before applying it.'
+                  : tab === 'Insights'
+                    ? 'See what’s working, and what needs a softer touch.'
+                    : 'A private space, built around the way you work.'}
         </p>
+        {!activities.length && tab === 'Home' && (
+          <section className="card" aria-labelledby="start-heading">
+            <div className="section-head">
+              <div>
+                <div className="eyebrow">MAKE IT YOURS</div>
+                <h2 id="start-heading">Start with a routine that fits you</h2>
+              </div>
+            </div>
+            <p>
+              Choose a neutral example routine to edit, or build your own. Nothing is prefilled until you
+              choose.
+            </p>
+            <div className="backup-actions">
+              <button className="button" onClick={() => setTab('Plan')}>
+                <Sparkles size={16} /> Plan my day with AI
+              </button>
+              <button
+                className="button"
+                onClick={async () => {
+                  await seed();
+                  await refresh();
+                }}
+              >
+                Use the sample routine
+              </button>
+              <button className="button secondary" onClick={() => setTab('Settings')}>
+                Build my own
+              </button>
+            </div>
+          </section>
+        )}
         {tab === 'Home' && (
           <>
             <section className="hero-grid">
@@ -295,19 +341,17 @@ export default function App() {
                   <span className="icon-pill violet">
                     <Code2 size={17} />
                   </span>
-                  <span className="badge">PRIMARY FOCUS</span>
+                  <span className="badge">DAILY FOCUS</span>
                   <button className="icon-button">
                     <MoreHorizontal size={18} />
                   </button>
                 </div>
-                <div className="focus-overline">TODAY’S BUILD</div>
-                <h2>
-                  Give Foresite
-                  <br />
-                  some room to grow.
-                </h2>
+                <div className="focus-overline">TODAY’S FOCUS</div>
+                <h2>{focusActivity?.title || 'Make room for what matters.'}</h2>
                 <p>
-                  19:00 — 21:00 <span>·</span> 2 hours
+                  {focusActivity
+                    ? `${focusActivity.time}${focusActivity.endTime ? ` – ${focusActivity.endTime}` : ''}`
+                    : 'Add a focus block to your routine.'}
                 </p>
                 <div className="focus-footer">
                   <span className="streak">
@@ -315,7 +359,10 @@ export default function App() {
                     {records.filter((r) => r.category === 'foresite' && weekStart(r.date) === week).length}{' '}
                     sessions this week
                   </span>
-                  <button className="button primary" onClick={() => setModal('foresite')}>
+                  <button
+                    className="button primary"
+                    onClick={() => (focusActivity ? setModal('foresite') : setTab('Settings'))}
+                  >
                     Start a session <ArrowUpRight size={15} />
                   </button>
                 </div>
@@ -424,7 +471,7 @@ export default function App() {
               </span>
               <div>
                 <strong>This week is still in progress</strong>
-                <small>{count('foresite')} of 5 Foresite sessions · one day at a time</small>
+                <small>{count('foresite')} of 5 focus sessions · one day at a time</small>
               </div>
               <ChevronRight size={17} />
             </button>
@@ -473,7 +520,7 @@ export default function App() {
               <div>
                 <span className="eyebrow">YOUR DAY, AT ITS OWN PACE</span>
                 <h2>{progress}% of essentials done</h2>
-                <p>Optional commute moments never count against your progress.</p>
+                <p>Optional activities never count against your progress.</p>
               </div>
               <span className="summary-ring">{progress}%</span>
             </div>
@@ -499,7 +546,8 @@ export default function App() {
                         >
                           <strong>{a.title}</strong>
                           <small>
-                            {a.category} {a.optional && <span className="optional-tag">FLEXIBLE</span>}
+                            {categoryName(a.category)}{' '}
+                            {a.optional && <span className="optional-tag">FLEXIBLE</span>}
                           </small>
                         </button>
                         <button
@@ -557,41 +605,10 @@ export default function App() {
                 <strong>{week}</strong>
               </div>
             </div>
-            <div className="tracking-links">
-              <button className="card tracking-link" onClick={() => setModal('content')}>
-                <span className="goal-icon video">
-                  <Video size={17} />
-                </span>
-                <span>
-                  <strong>Building in public</strong>
-                  <small>{count('video')} of 3 videos posted · plan a clip</small>
-                </span>
-                <ChevronRight size={16} />
-              </button>
-              <button className="card tracking-link" onClick={() => setModal('forex')}>
-                <span className="goal-icon forexJournal">
-                  <Activity size={17} />
-                </span>
-                <span>
-                  <strong>Learning journal</strong>
-                  <small>Capture an educational observation</small>
-                </span>
-                <ChevronRight size={16} />
-              </button>
-              <p className="content-privacy">
-                <Shield size={13} /> Keep employer systems and private customer details out of content. Ask
-                permission before sharing interview lessons.
-              </p>
-            </div>
             <div className="goal-grid">
               {goalDefs.map(([label, target, type]) => {
                 const actual = count(type);
-                const targetDue =
-                  type === 'savings'
-                    ? settings.paydayDate && weekStart(settings.paydayDate) === week
-                      ? 1
-                      : 0
-                    : target;
+                const targetDue = target;
                 const percent = targetDue ? Math.min(100, Math.round((actual / targetDue) * 100)) : 0;
                 return (
                   <div className="card goal-card" key={type}>
@@ -617,16 +634,12 @@ export default function App() {
                       <span style={{ width: `${percent}%` }} />
                     </div>
                     <div className="goal-status">
-                      {type === 'savings' && !settings.paydayDate ? (
-                        'Set your next payday in Settings'
-                      ) : type === 'savings' && !targetDue ? (
-                        'No transfer due this week'
-                      ) : actual >= targetDue ? (
+                      {actual >= targetDue ? (
                         <>
                           <Check size={13} /> Target reached
                         </>
                       ) : (
-                        `${targetDue - actual} to go · ${type === 'foresite' ? 'Make room to build' : 'Whenever it fits'}`
+                        `${targetDue - actual} to go · one step at a time`
                       )}
                     </div>
                     {quick === type && (
@@ -652,87 +665,35 @@ export default function App() {
                 );
               })}
             </div>
-            <div className="history-grid">
-              <div className="card history-card">
-                <div className="section-head">
-                  <div>
-                    <div className="eyebrow">CONTENT NOTEBOOK</div>
-                    <h2>Ideas become posts</h2>
-                  </div>
-                  <button className="text-button" onClick={() => setModal('content')}>
-                    <Plus size={14} /> Add
-                  </button>
+            <div className="card history-card">
+              <div className="section-head">
+                <div>
+                  <div className="eyebrow">RECENT ACTIVITY</div>
+                  <h2>Your notes and logs</h2>
                 </div>
-                {entries
-                  .filter((e) => e.type === 'video')
-                  .slice()
-                  .reverse()
-                  .slice(0, 5)
-                  .map((e) => (
-                    <div className="history-row" key={e.id}>
-                      <Video size={14} />
-                      <div>
-                        <strong>{e.title || e.description}</strong>
-                        <small>
-                          {e.date} · {e.category} ·{' '}
-                          <select
-                            className="status-select"
-                            aria-label="Content status"
-                            value={e.status || 'Idea'}
-                            onChange={async (ev) => {
-                              await db.entries.update(e.id, {
-                                status: ev.target.value,
-                                recordedAt: ev.target.value === 'Idea' ? e.recordedAt : today,
-                                publishedAt: ev.target.value === 'Published' ? today : undefined,
-                              });
-                              await refresh();
-                            }}
-                          >
-                            {['Idea', 'Recorded', 'Editing', 'Ready to post', 'Published'].map((x) => (
-                              <option key={x}>{x}</option>
-                            ))}
-                          </select>
-                        </small>
-                      </div>
-                    </div>
-                  ))}
-                {!entries.some((e) => e.type === 'video') && (
-                  <Empty title="Keep a small idea list" text="Record privately; publish only when ready." />
-                )}
-                <p className="privacy-inline">
-                  <Shield size={13} /> Never show employer systems or private customer information.
-                </p>
               </div>
-              <div className="card history-card">
-                <div className="section-head">
-                  <div>
-                    <div className="eyebrow">EDUCATIONAL NOTES</div>
-                    <h2>Forex journal</h2>
+              {entries
+                .filter((entry) => entry.type !== 'recommendation')
+                .slice()
+                .sort((a, b) =>
+                  String(b.date || b.weekStart || '').localeCompare(String(a.date || a.weekStart || '')),
+                )
+                .slice(0, 8)
+                .map((entry) => (
+                  <div className="history-row" key={entry.id}>
+                    <BookOpen size={14} />
+                    <div>
+                      <strong>{entry.title || entry.description || entry.work || 'Saved note'}</strong>
+                      <small>
+                        {entry.date || entry.weekStart || ''}
+                        {entry.outcome ? ` · ${entry.outcome}` : ''}
+                      </small>
+                    </div>
                   </div>
-                  <button className="text-button" onClick={() => setModal('forex')}>
-                    <Plus size={14} /> Review
-                  </button>
-                </div>
-                {entries
-                  .filter((e) => e.type === 'forexJournal')
-                  .slice()
-                  .reverse()
-                  .slice(0, 5)
-                  .map((e) => (
-                    <div className="history-row" key={e.id}>
-                      <Activity size={14} />
-                      <div>
-                        <strong>{e.instrument || 'Market observation'}</strong>
-                        <small>
-                          {e.date} · {e.lessons || e.observations || 'Educational review'}
-                        </small>
-                      </div>
-                    </div>
-                  ))}
-                {!entries.some((e) => e.type === 'forexJournal') && (
-                  <Empty title="No journal entries yet" text="Use notes to keep your learning together." />
-                )}
-              </div>
+                ))}
+              {!entries.some((entry) => entry.type !== 'recommendation') && (
+                <Empty title="Nothing saved yet" text="Your notes and logs will appear here." />
+              )}
             </div>
             <div className="section-head review-head">
               <div>
@@ -774,25 +735,16 @@ export default function App() {
                 >
                   <span className="eyebrow">WEEK OF {e.weekStart}</span>
                   <strong>{e.q4 || 'Weekly reflection saved'}</strong>
-                  <small>
-                    {e.q1 || 'Open to review your five answers'} · {e.q2 || '—'} customer conversations
-                  </small>
+                  <small>{e.q1 || 'Open to review your answers'}</small>
                   <ChevronRight size={15} />
                 </button>
               ))}
-            <WeeklySummary
-              entries={entries}
-              records={records}
-              week={week}
-              goals={goalDefs}
-              count={count}
-              savingsDue={!!settings.paydayDate && weekStart(settings.paydayDate) === week}
-            />
+            <WeeklySummary entries={entries} records={records} week={week} goals={goalDefs} count={count} />
             <div className="foresite-log card">
               <div className="section-head">
                 <div>
                   <div className="eyebrow">PROJECT LOG</div>
-                  <h2>Foresite, in motion</h2>
+                  <h2>Focus sessions</h2>
                 </div>
                 <button className="text-button" onClick={() => setModal('foresite')}>
                   Log a session <Plus size={14} />
@@ -807,7 +759,7 @@ export default function App() {
                   <div className="log-row project-log-row" key={e.id}>
                     <span className="log-dot" />
                     <div>
-                      <strong>{e.work || e.category || 'Foresite session'}</strong>
+                      <strong>{e.work || e.category || 'Focus session'}</strong>
                       <small>
                         {e.date} · {e.duration} min · {e.category || 'Development'}
                       </small>
@@ -820,8 +772,8 @@ export default function App() {
                 ))}
               {!entries.some((e) => e.type === 'foresiteSession') && (
                 <Empty
-                  title="Your story starts with a session"
-                  text="A few words about what you built are plenty."
+                  title="Your sessions will show up here"
+                  text="A short note about what you worked on is enough."
                 />
               )}
             </div>
@@ -840,16 +792,16 @@ export default function App() {
             <div className="metrics-grid">
               <Metric label="ESSENTIALS DONE" value={`${progress}%`} note="Today’s routine" />
               <Metric
-                label="FORESITE SESSIONS"
+                label="FOCUS SESSIONS"
                 value={String(
                   records.filter((r) => r.category === 'foresite' && weekStart(r.date) === week).length,
                 )}
                 note="This week"
               />
               <Metric
-                label="FORESITE STREAK"
+                label="FOCUS STREAK"
                 value={String(scheduledStreak(records, activities, today))}
-                note="Scheduled Foresite days"
+                note="Scheduled focus days"
               />
               <Metric
                 label="WEEKLY TARGETS"
@@ -859,7 +811,7 @@ export default function App() {
             </div>
             <div className="metrics-grid habit-metrics">
               <Metric
-                label={'FORESITE · ' + chartRange + ' DAYS'}
+                label={'FOCUS · ' + chartRange + ' DAYS'}
                 value={rateLabel(
                   activityRate(records, activities, (a) => a.category === 'foresite', chartRange, today),
                 )}
@@ -888,14 +840,7 @@ export default function App() {
               <Metric
                 label={'SKILL · ' + chartRange + ' DAYS'}
                 value={rateLabel(
-                  activityRate(
-                    records,
-                    activities,
-                    (a) =>
-                      a.category === 'learning' && /skill|software|computer science|study/i.test(a.title),
-                    chartRange,
-                    today,
-                  ),
+                  activityRate(records, activities, (a) => a.category === 'learning', chartRange, today),
                 )}
                 note="Scheduled study blocks"
               />
@@ -918,9 +863,9 @@ export default function App() {
             <div className="insight-cards">
               <Insight
                 icon={<Code2 />}
-                title="Foresite first"
+                title="Focus first"
                 value={`${records.filter((r) => r.category === 'foresite').length} sessions`}
-                text="Every build session is momentum you can keep."
+                text="Every focus session is momentum you can keep."
               />
               <Insight
                 icon={<Heart />}
@@ -952,6 +897,17 @@ export default function App() {
               />
             </div>
           </>
+        )}
+        {tab === 'Plan' && (
+          <Suspense fallback={<div className="chart-loading">Loading your AI planner…</div>}>
+            <AIAssistant
+              activities={activities}
+              records={records}
+              date={date}
+              onDateChange={setDate}
+              onApplied={refresh}
+            />
+          </Suspense>
         )}
         {tab === 'Settings' && (
           <>
@@ -988,7 +944,7 @@ export default function App() {
                 {activities
                   .filter((a) => !a.oneOffDate)
                   .slice()
-                  .sort((a, b) => a.day - b.day || a.sort - b.sort)
+                  .sort((a, b) => a.day - b.day || a.time.localeCompare(b.time) || a.sort - b.sort)
                   .map((a) => (
                     <div className="setting-row" key={a.id}>
                       <div>
@@ -1002,7 +958,7 @@ export default function App() {
                         </strong>
                         <small>
                           {a.time}
-                          {a.endTime ? `–${a.endTime}` : ''} · {a.category}
+                          {a.endTime ? `–${a.endTime}` : ''} · {categoryName(a.category)}
                           {a.optional ? ' · flexible' : ''}
                         </small>
                       </div>
@@ -1046,22 +1002,6 @@ export default function App() {
                 </div>
                 <div className="setting-row">
                   <div>
-                    <strong>Next payday</strong>
-                    <small>Set this to show the savings target in the correct week.</small>
-                  </div>
-                  <input
-                    className="payday-input"
-                    type="date"
-                    value={settings.paydayDate || ''}
-                    onChange={async (e) => {
-                      const next = { ...settings, paydayDate: e.target.value };
-                      setSettings(next);
-                      await db.settings.put({ id: 'app', ...next });
-                    }}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div>
                     <strong>Reminders</strong>
                     <small>
                       Unavailable in this version. Scheduled notifications are not active on this device.
@@ -1076,14 +1016,14 @@ export default function App() {
               </SettingSection>
               <SettingSection
                 icon={<Upload />}
-                title="Your data, your device"
-                sub="Your personal records stay in this browser"
+                title="Your data and backups"
+                sub="Keep a copy you can restore"
               >
                 <div className="privacy-note">
                   <Shield size={17} />
                   <p>
-                    Everything is stored locally on this device. Nothing is sent to a server. Clearing browser
-                    data can remove your records — export a backup to keep them safe.
+                    The app keeps an on-device copy for offline use. Account sync is optional. Clearing
+                    browser data can remove this device’s records — export a backup to keep them safe.
                   </p>
                 </div>
                 <div className="backup-actions">
@@ -1100,7 +1040,7 @@ export default function App() {
                   </label>
                 </div>
                 <button className="text-button restore" onClick={() => setModal('restore')}>
-                  <RotateCcw size={14} /> Restore default routine
+                  <RotateCcw size={14} /> Restore sample routine
                 </button>
               </SettingSection>
               <SettingSection
@@ -1109,19 +1049,30 @@ export default function App() {
                 sub="Built to keep your personal life personal"
               >
                 <div className="privacy-points">
-                  <span>✓ No accounts or cloud sync</span>
+                  <span>✓ Your account data is private to you</span>
                   <span>✓ No trackers or advertising</span>
-                  <span>✓ Forex learning only — no trading signals</span>
-                  <span>✓ Keep Shepco data and customer details private</span>
+                  <span>✓ AI coaching is optional and uses your recorded data only when requested</span>
                 </div>
               </SettingSection>
             </div>
           </>
         )}
+        {accountMounted && (
+          <Suspense fallback={null}>
+            <CloudAccount visible={tab === 'Settings'} onLocalChange={refresh} />
+          </Suspense>
+        )}
       </main>
       <nav className="bottom-nav">
-        {(['Home', 'Routine', 'Goals', 'Insights', 'Settings'] as Tab[]).map((item, i) => {
-          const Icon = [Home, CalendarDays, Target, TrendingUp, Settings][i];
+        {(['Home', 'Plan', 'Routine', 'Goals', 'Insights', 'Settings'] as Tab[]).map((item) => {
+          const Icon = {
+            Home,
+            Plan: Sparkles,
+            Routine: CalendarDays,
+            Goals: Target,
+            Insights: TrendingUp,
+            Settings,
+          }[item];
           return (
             <button
               key={item}
@@ -1161,7 +1112,7 @@ export default function App() {
                   id,
                   date: today,
                   activityId,
-                  title: `Foresite · ${data.duration} min`,
+                  title: `Focus · ${data.duration} min`,
                   category: 'foresite',
                   status: data.duration < 120 ? 'minimum' : 'completed',
                   completedAt: new Date().toISOString(),
@@ -1175,31 +1126,9 @@ export default function App() {
                   date: today,
                   weekStart: week,
                   duration: Number(data.duration),
-                  description: data.outcome || 'Foresite session',
+                  description: data.outcome || 'Focus session',
                 });
                 await db.entries.add({ id: uid(), type: 'foresiteSession', date: today, ...data });
-              } else if (modal === 'content') {
-                await db.entries.add({
-                  id: uid(),
-                  type: 'video',
-                  goalType: 'video',
-                  date: today,
-                  weekStart: week,
-                  recordedAt: data.status !== 'Idea' ? today : undefined,
-                  publishedAt: data.status === 'Published' ? today : undefined,
-                  ...data,
-                  createdAt: new Date().toISOString(),
-                });
-              } else if (modal === 'forex') {
-                await db.entries.add({
-                  id: uid(),
-                  type: 'forexJournal',
-                  goalType: 'forexJournal',
-                  date: today,
-                  weekStart: week,
-                  ...data,
-                  createdAt: new Date().toISOString(),
-                });
               } else if (modal === 'review') {
                 await db.entries.put({
                   id: `review-${reviewWeek}`,
@@ -1265,19 +1194,12 @@ function RecommendationCard({ rec, dismissed, onDismiss }: any) {
   );
 }
 function GoalIcon({ type }: { type: string }) {
-  let I: any =
-    type === 'foresite'
-      ? Code2
-      : type === 'interview'
-        ? MessageCircle
-        : type === 'video'
-          ? Video
-          : type === 'study'
-            ? BookOpen
-            : type.startsWith('forex')
-              ? Activity
-              : Target;
+  const I = type === 'foresite' ? Code2 : type === 'study' ? BookOpen : Target;
   return <I size={17} />;
+}
+function categoryName(category: string) {
+  if (category === 'foresite') return 'Focus';
+  return category.charAt(0).toUpperCase() + category.slice(1);
 }
 function rateLabel(v: number | null) {
   return v === null ? '—' : v + '%';
@@ -1380,122 +1302,13 @@ function ModalContent({ modal, activity, initialReview, onClose, onSave, onResto
         </div>
       </>
     );
-  if (modal === 'content')
-    return (
-      <>
-        <span className="modal-icon violet">
-          <Video />
-        </span>
-        <div className="eyebrow">BUILDING IN PUBLIC</div>
-        <h2>Capture the work, your way.</h2>
-        <label className="form-label">
-          Video idea or title
-          <input
-            value={form.title || ''}
-            onChange={(e) => update('title', e.target.value)}
-            placeholder="A small feature, a lesson, a build day…"
-          />
-        </label>
-        <label className="form-label">
-          Category
-          <select
-            value={form.category || 'Day N of building Foresite'}
-            onChange={(e) => update('category', e.target.value)}
-          >
-            {[
-              'Day N of building Foresite',
-              'Bug fixed',
-              'Feature demonstration',
-              'Customer interview lesson',
-              'Weekly progress',
-              'Mistakes and lessons learned',
-            ].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </label>
-        <label className="form-label">
-          Status
-          <select value={form.status || 'Idea'} onChange={(e) => update('status', e.target.value)}>
-            {['Idea', 'Recorded', 'Editing', 'Ready to post', 'Published'].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </label>
-        <label className="form-label">
-          Notes
-          <textarea
-            value={form.notes || ''}
-            onChange={(e) => update('notes', e.target.value)}
-            placeholder="Ask before sharing interview details."
-          />
-        </label>
-        <div className="notice">
-          <Shield size={14} /> Never show Shepco systems or private customer information.
-        </div>
-        <div className="modal-actions">
-          <button className="button secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="button primary" onClick={() => form.title && onSave(form)}>
-            Save content
-          </button>
-        </div>
-      </>
-    );
-  if (modal === 'forex')
-    return (
-      <>
-        <span className="modal-icon">
-          <Activity />
-        </span>
-        <div className="eyebrow">EDUCATIONAL REVIEW ONLY</div>
-        <h2>Notice something worth learning?</h2>
-        <label className="form-label">
-          Instrument (optional)
-          <input
-            value={form.instrument || ''}
-            onChange={(e) => update('instrument', e.target.value)}
-            placeholder="e.g. EUR/USD"
-          />
-        </label>
-        <label className="form-label">
-          Market observations
-          <textarea
-            value={form.observations || ''}
-            onChange={(e) => update('observations', e.target.value)}
-            placeholder="What did you notice?"
-          />
-        </label>
-        <label className="form-label">
-          Lesson learned
-          <textarea
-            value={form.lessons || ''}
-            onChange={(e) => update('lessons', e.target.value)}
-            placeholder="What will you remember?"
-          />
-        </label>
-        <label className="form-label">
-          Notes
-          <textarea value={form.notes || ''} onChange={(e) => update('notes', e.target.value)} />
-        </label>
-        <div className="modal-actions">
-          <button className="button secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="button primary" onClick={() => onSave(form)}>
-            Save journal entry
-          </button>
-        </div>
-      </>
-    );
   if (modal === 'review') {
     const qs = [
-      'What did I ship this week?',
-      'How many customer conversations did I have?',
-      'What took more time than it should have?',
-      'What is the single most important thing for next week?',
-      'Did I stick to sleep, exercise and savings?',
+      'What went well this week?',
+      'What did I learn?',
+      'What took more time than expected?',
+      'What matters most next week?',
+      'What would I like to change?',
     ];
     return (
       <>
@@ -1531,9 +1344,9 @@ function ModalContent({ modal, activity, initialReview, onClose, onSave, onResto
         <span className="modal-icon violet">
           <Code2 />
         </span>
-        <div className="eyebrow">FORESITE · DEVELOPMENT LOG</div>
-        <h2>Make a little room to build.</h2>
-        <p>A 30-minute minimum day counts. Choose the session you actually did.</p>
+        <div className="eyebrow">FOCUS SESSION</div>
+        <h2>Record a focus session.</h2>
+        <p>Choose the session length you actually completed.</p>
         <label className="form-label">
           Session length
           <select value={form.duration} onChange={(e) => update('duration', Number(e.target.value))}>
@@ -1545,15 +1358,8 @@ function ModalContent({ modal, activity, initialReview, onClose, onSave, onResto
         </label>
         <label className="form-label">
           Work category
-          <select value={form.category || 'Development'} onChange={(e) => update('category', e.target.value)}>
-            {[
-              'Development',
-              'Bug fixing',
-              'Research',
-              'Customer interviews',
-              'Planning',
-              'Documentation',
-            ].map((x) => (
+          <select value={form.category || 'Personal'} onChange={(e) => update('category', e.target.value)}>
+            {['Personal', 'Work', 'Study', 'Planning', 'Creative work', 'Research'].map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>
@@ -1647,9 +1453,17 @@ function ModalContent({ modal, activity, initialReview, onClose, onSave, onResto
         <label className="form-label">
           Category
           <select value={form.category || 'personal'} onChange={(e) => update('category', e.target.value)}>
-            {['personal', 'foresite', 'health', 'learning', 'forex', 'planning', 'wellbeing'].map((x) => (
-              <option key={x} value={x}>
-                {x}
+            {[
+              ['personal', 'Personal'],
+              ['foresite', 'Focus'],
+              ['health', 'Health'],
+              ['learning', 'Learning'],
+              ['work', 'Work'],
+              ['planning', 'Planning'],
+              ['wellbeing', 'Wellbeing'],
+            ].map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </select>

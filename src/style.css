@@ -580,13 +580,14 @@ h3 {
   padding: 8px 10px max(8px, env(safe-area-inset-bottom));
   display: flex;
   justify-content: center;
-  gap: clamp(12px, 6vw, 70px);
+  gap: clamp(2px, 2vw, 18px);
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 90%, transparent);
   backdrop-filter: blur(18px);
 }
 .nav-item {
-  min-width: 52px;
+  min-width: 48px;
+  flex: 1;
   display: grid;
   justify-items: center;
   align-content: center;
@@ -595,6 +596,7 @@ h3 {
   border: 0;
   color: var(--soft);
   font-size: 9px;
+  white-space: nowrap;
 }
 .nav-icon {
   height: 24px;
@@ -838,23 +840,9 @@ h3 {
   color: var(--accent);
   background: rgba(155, 168, 247, 0.1);
 }
-.goal-icon.interview,
-.goal-icon.video {
-  color: #ce9cec;
-  background: rgba(206, 156, 236, 0.1);
-}
 .goal-icon.study {
   color: #74c8e8;
   background: rgba(116, 200, 232, 0.1);
-}
-.goal-icon.forexWeekly,
-.goal-icon.forexJournal {
-  color: var(--gold);
-  background: rgba(229, 188, 120, 0.1);
-}
-.goal-icon.savings {
-  color: var(--mint);
-  background: rgba(81, 209, 170, 0.1);
 }
 .quick-add {
   height: 25px;
@@ -1127,6 +1115,190 @@ h3 {
 }
 .setting-section {
   padding: 18px;
+}
+.cloud-account[hidden] {
+  display: none;
+}
+.cloud-account {
+  margin-top: 13px;
+}
+.cloud-account .section-head h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.cloud-account > p,
+.cloud-account .account-form label {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.cloud-account .account-form {
+  display: grid;
+  max-width: 360px;
+  gap: 11px;
+  margin: 12px 0;
+}
+.cloud-account .account-form label {
+  display: grid;
+  gap: 5px;
+}
+.cloud-account .account-form input {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--card);
+  font: inherit;
+}
+.cloud-account .backup-actions,
+.cloud-account .account-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.cloud-account .account-error {
+  color: #ef8d88;
+}
+.cloud-account .account-message {
+  color: var(--mint);
+}
+.cloud-account .account-delete {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+}
+.cloud-account .account-delete summary {
+  cursor: pointer;
+  color: #ef8d88;
+}
+.cloud-account .account-delete p {
+  max-width: 600px;
+  line-height: 1.6;
+}
+.cloud-account .account-delete label {
+  display: grid;
+  max-width: 360px;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.cloud-account .account-delete input {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  color: var(--text);
+  background: var(--card);
+}
+.cloud-account .button.danger {
+  color: #fff;
+  background: #a43d46;
+}
+.ai-assistant {
+  margin-top: 13px;
+}
+.ai-assistant .ai-form > label:not(.ai-consent) input[type='date'] {
+  display: block;
+  width: min(100%, 260px);
+  margin-top: 8px;
+}
+.ai-assistant .section-head h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.ai-assistant > p,
+.ai-privacy,
+.ai-draft p {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.ai-task-switch {
+  display: flex;
+  gap: 7px;
+  margin: 12px 0;
+}
+.ai-task-switch button {
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 7px 11px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+}
+.ai-task-switch button.selected {
+  border-color: rgba(155, 168, 247, 0.45);
+  color: var(--text);
+  background: rgba(155, 168, 247, 0.1);
+}
+.ai-form {
+  display: grid;
+  max-width: 580px;
+  gap: 9px;
+}
+.ai-form > label:first-child {
+  font-size: 10px;
+  color: var(--text);
+}
+.ai-form textarea {
+  width: 100%;
+  min-height: 82px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px;
+  color: var(--text);
+  background: var(--card);
+  font-size: 11px;
+}
+.ai-privacy {
+  margin: 0;
+}
+.ai-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.ai-consent input {
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+.ai-form .button,
+.ai-draft .button {
+  justify-self: start;
+}
+.ai-answer,
+.ai-draft {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.ai-answer p,
+.ai-draft p {
+  margin: 6px 0 0;
+}
+.ai-draft h3 {
+  margin: 0;
+  font-size: 12px;
+}
+.ai-draft ul {
+  display: grid;
+  gap: 5px;
+  margin: 9px 0 12px;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 10px;
 }
 .setting-heading {
   display: flex;

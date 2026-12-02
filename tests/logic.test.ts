@@ -8,6 +8,7 @@ import {
   getHabitStats,
   makeRecommendation,
   scheduledStreak,
+  sortActivitiesByTime,
   validateBackup,
 } from '../src/logic';
 import type { Activity, Entry, RecordItem } from '../src/db';
@@ -25,21 +26,36 @@ const day = (date: string, offset: number) => {
 };
 
 describe('default routine and local progress', () => {
-  it('creates the weekday routine and weekday-specific skill rotation', () => {
-    expect(buildDefaultRoutine(1)).toHaveLength(13);
-    expect(buildDefaultRoutine(2).find((a) => a.time === '21:00')?.title).toContain('Software development');
-    expect(buildDefaultRoutine(3).find((a) => a.time === '21:00')?.title).toContain('TikTok');
-    expect(buildDefaultRoutine(5).find((a) => a.time === '21:00')?.title).toContain('Friday weekly review');
+  it('sorts a copy chronologically and keeps saved order for matching times', () => {
+    const source = [
+      { time: '13:00', sort: 2 },
+      { time: '10:00', sort: 3 },
+      { time: '07:30', sort: 1 },
+      { time: '10:00', sort: 0 },
+    ];
+    expect(sortActivitiesByTime(source).map((activity) => [activity.time, activity.sort])).toEqual([
+      ['07:30', 1],
+      ['10:00', 0],
+      ['10:00', 3],
+      ['13:00', 2],
+    ]);
+    expect(source[0].time).toBe('13:00');
+  });
+  it('creates a neutral weekday routine with flexible optional activities', () => {
+    expect(buildDefaultRoutine(1)).toHaveLength(12);
+    expect(buildDefaultRoutine(2).find((a) => a.time === '09:00')?.title).toBe('Focus block');
+    expect(buildDefaultRoutine(3).find((a) => a.time === '09:00')?.title).toBe('Focus block');
+    expect(buildDefaultRoutine(5).find((a) => a.time === '20:30')?.title).toBe('Plan tomorrow');
     expect(buildDefaultRoutine(1).find((a) => a.category === 'learning' && a.optional)?.optional).toBe(true);
   });
-  it('protects Sunday morning and includes the Saturday build block', () => {
+  it('protects Sunday morning and includes the Saturday focus block', () => {
     const sun = buildDefaultRoutine(7),
       sat = buildDefaultRoutine(6);
     expect(sun[0].title).toContain('Rest');
     expect(sun[0].time).toBe('08:00');
-    expect(sat.find((a) => a.category === 'foresite')?.time).toBe('09:30');
+    expect(sat.find((a) => a.category === 'foresite')?.time).toBe('10:00');
   });
-  it('excludes flexible commute activities from daily progress', () => {
+  it('excludes optional activities from daily progress', () => {
     const mon = buildDefaultRoutine(1),
       required = mon.filter((a) => !a.optional);
     expect(
@@ -84,7 +100,7 @@ describe('default routine and local progress', () => {
 
 describe('evidence-based recommendations', () => {
   const date = '2026-11-18';
-  it('recommends a minimum Foresite session after three missed scheduled days', () => {
+  it('recommends a smaller focus session after three missed scheduled days', () => {
     const activity = buildDefaultRoutine(3).find((a) => a.category === 'foresite')!;
     const misses = [-2, -1, 0].map((n) => {
       const d = day(date, n);
@@ -96,65 +112,57 @@ describe('evidence-based recommendations', () => {
         'missed',
       );
     });
-    expect(makeRecommendation(misses, activities, [], date).ruleId).toBe('foresite');
+    expect(makeRecommendation(misses, activities, [], date).ruleId).toBe('focus');
   });
-  it('recommends consolidating after two missed forex sessions', () => {
-    const fx = buildDefaultRoutine(1).find((a) => a.category === 'forex')!;
+  it('recommends a smaller movement plan after two missed movement sessions', () => {
+    const movement = buildDefaultRoutine(1).find((a) => a.category === 'health')!;
     const records = [
-      record('2026-11-16', fx.id, 'missed'),
-      record('2026-11-17', buildDefaultRoutine(2).find((a) => a.category === 'forex')!.id, 'missed'),
+      record('2026-11-16', movement.id, 'missed'),
+      record('2026-11-17', buildDefaultRoutine(2).find((a) => a.category === 'health')!.id, 'missed'),
     ];
-    expect(makeRecommendation(records, activities, [], date).ruleId).toBe('forex');
+    expect(makeRecommendation(records, activities, [], date).ruleId).toBe('movement');
   });
-  it('does not count unpublished content toward the target', () => {
-    const entries: Entry[] = [
-      { id: 'v1', date, type: 'video', status: 'Idea' },
-      { id: 'v2', date, type: 'video', status: 'Published' },
-    ];
-    expect(makeRecommendation([], [], entries, date).ruleId).toBe('content');
+  it('uses a general recommendation when no routines have been added', () => {
+    expect(makeRecommendation([], [], [], date).ruleId).toBe('steady');
   });
   it('only suggests a stretch target when every weekly target is recorded', () => {
     const entries: Entry[] = [
       ['foresite', 5],
-      ['interview', 1],
-      ['video', 3],
-      ['post', 1],
-      ['study', 2],
-      ['forexWeekly', 1],
-      ['forexJournal', 4],
-      ['savings', 1],
+      ['study', 3],
+      ['movement', 3],
+      ['review', 1],
     ].flatMap(([type, n]) =>
       Array.from({ length: Number(n) }, (_, i) => ({
         id: `${type}-${i}`,
         date,
         type: String(type),
         goalType: String(type),
-        status: type === 'video' ? 'Published' : undefined,
+        status: undefined,
         weekStart: '2026-11-16',
       })),
     );
     expect(makeRecommendation([], [], entries, date).ruleId).toBe('stretch');
   });
   it('recommends a sleep reset after repeated explicitly missed sleep habits', () => {
-    const sleep = buildDefaultRoutine(1).find((a) => a.title === 'Sleep')!;
+    const sleep = buildDefaultRoutine(1).find((a) => /wind down/i.test(a.title))!;
     const misses = [-1, -2, -3, -4, -5, -6, -7].flatMap((n) => {
       const d = day(date, n),
         dnum = ((new Date(d + 'T12:00:00').getDay() + 6) % 7) + 1;
-      const a = buildDefaultRoutine(dnum).find((x) => /sleep|early night/i.test(x.title));
+      const a = buildDefaultRoutine(dnum).find((x) => /wind down|rest/i.test(x.title));
       return a ? [record(d, a.id, 'missed')] : [];
     });
     expect(makeRecommendation(misses, activities, [], date).ruleId).toBe('sleep');
   });
-  it('recommends connecting repeated study misses to a Foresite feature', () => {
+  it('recommends making learning sessions smaller after repeated misses', () => {
     const misses = [-1, -6, -3].map((n) => {
       const d = day(date, n),
         dnum = ((new Date(d + 'T12:00:00').getDay() + 6) % 7) + 1;
       const item = buildDefaultRoutine(dnum).find(
-        (a) => a.category === 'learning' && /skill|study|software|computer science/i.test(a.title),
+        (a) => a.category === 'learning',
       );
       return record(d, item!.id, 'missed');
     });
-    expect(makeRecommendation(misses, activities, [], date).ruleId).toBe('study');
+    expect(makeRecommendation(misses, activities, [], date).ruleId).toBe('learning');
   });
   it('warns when the recent scheduled completion rate falls against the monthly rate', () => {
     const rows: RecordItem[] = [];
@@ -162,7 +170,7 @@ describe('evidence-based recommendations', () => {
       const d = day(date, n),
         dnum = ((new Date(`${d}T12:00:00`).getDay() + 6) % 7) + 1;
       for (const a of buildDefaultRoutine(dnum).filter((x) => !x.optional)) {
-        if (a.title === 'Sleep') rows.push(record(d, a.id));
+        if (/wind down/i.test(a.title)) rows.push(record(d, a.id));
         else rows.push(record(d, a.id, n >= -6 ? 'missed' : 'completed'));
       }
     }
@@ -190,7 +198,7 @@ describe('IndexedDB persistence', () => {
     await local.activities.add(activity);
     await local.records.add(record);
     await local.activities.update(activity.id, { title: 'Renamed for future weeks' });
-    expect((await local.records.get(record.id))?.title).toBe('Foresite deep work');
+    expect((await local.records.get(record.id))?.title).toBe('Wrap up');
     await local.records.update(record.id, { status: 'minimum' });
     expect((await local.records.get(record.id))?.status).toBe('minimum');
     await local.delete();

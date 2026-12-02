@@ -3,3 +3,30 @@ dist/
 playwright-report/
 test-results/
 *.tsbuildinfo
+
+# Local environment files may contain Supabase, AI, and deployment credentials.
+.env*
+!.env.example
+!.env.*.example
+
+# Common local credential stores and private key material.
+.netlify/
+secrets/
+credentials/
+credentials.json
+secrets.json
+*.secret
+*.secrets
+*.credentials
+*-credentials.json
+*_credentials.json
+*-secrets.json
+*_secrets.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+service-account*.json
+*-service-account*.json

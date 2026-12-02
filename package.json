@@ -13,6 +13,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"tests/**/*.ts\" *.json *.ts *.md"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
     "dexie": "4.4.7",
     "lucide-react": "1.75.0",
     "react": "19.3.1",

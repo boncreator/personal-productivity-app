@@ -1,6 +1,6 @@
 # Foresite Rhythm
 
-An offline-first personal routine companion. Application data is stored in IndexedDB on the current browser profile. There is no account, application backend, analytics, or third-party data service.
+An offline-first routine companion with a daily Gemini planner. Describe what changed today, review a proposed schedule, and apply it to that date while keeping the weekly routine and earlier check-ins intact. Activity data stays in the current browser by default. Users can optionally sign in and keep a private cloud backup that can be used on another device.
 
 ## Run locally
 
@@ -9,14 +9,26 @@ npm install
 npm run dev
 ```
 
-The dev server is for development. To exercise the production service worker and offline shell:
+For a production build and PWA preview:
 
 ```sh
 npm run build
 npm run preview
 ```
 
-The first online visit caches the app shell. Routine activity and backups remain local to that browser. Clearing site data can erase local records, so use **Settings → Export backup** regularly.
+Copy `.env.example` to `.env` and add a Supabase URL and publishable key to enable accounts locally. Apply the migrations to a development Supabase project and deploy the Edge Functions before trying account sync or AI. See [Supabase and AI setup](SUPABASE_SETUP.md).
+
+## Data and privacy
+
+Routine data is saved locally first and remains available offline. Cloud sync is optional. The app checks for conflicts before replacing a different account snapshot, and it keeps local records and backups available. Export a backup regularly; clearing site data can erase the local copy.
+
+AI features are opt-in. Daily planning sends the selected date and the description entered for that plan; coaching sends the user's question and activity counts only. Routine data, check-ins, journal entries and private notes are not sent. Each request requires consent and an authenticated account. The generated reply is kept in the user's account usage record for safe retries. Provider keys are kept in server-side Supabase secrets.
+
+## Deploy
+
+The app builds to static files in `dist/`. `netlify.toml` and `vercel.json` contain the build, SPA fallback, and service-worker cache settings. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the hosting provider's build environment. Deploy the database migrations and Edge Functions to the same Supabase project. Set Auth redirect URLs and Edge Function secrets before inviting users. Follow [the deployment setup steps](SUPABASE_SETUP.md) and validate on a development project first.
+
+The PWA needs HTTPS for installation and service-worker features. Open the deployed site in Safari on iPhone, let the first visit finish, then choose **Share → Add to Home Screen**. Reminders remain unavailable and no notification permission is requested.
 
 ## Checks
 
@@ -25,14 +37,4 @@ npm run test:unit
 npm run test:e2e
 ```
 
-The end-to-end suite uses Chromium with a 390 × 844 mobile viewport and checks IndexedDB persistence, routine edits, goals, reviews, offline shell loading, and the mobile layout. It does not replace a final Safari/iOS device check.
-
-## Install on iPhone
-
-An iPhone needs the app on a secure HTTPS origin to install it as a home-screen web app and enable its service worker. Deploy the static `dist/` output to an HTTPS static host, open its URL in Safari, let the first visit finish, then use **Share → Add to Home Screen**. Launch it once while online before testing with Airplane Mode.
-
-`vercel.json` and `netlify.toml` contain static-build, SPA fallback, and service-worker cache settings. The PWA manifest, PNG icons, iOS touch icon, and iPhone 12 startup image are included. Reminders are explicitly marked unavailable; no notification permission is requested.
-
-## Data and backups
-
-The IndexedDB schema is versioned in `src/db.ts`. Exported JSON backups include a format version and can be merged or restored after validation and confirmation. A restore replaces local app data, so export a copy first if the current device has records worth keeping.
+The end-to-end suite uses Chromium with a 390 × 844 mobile viewport. It does not replace a final Safari/iOS device check.

@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Use the sample routine' }).click();
+});
+
 test('daily completion updates progress and remains saved after reload', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Routine', exact: true }).click();
@@ -11,7 +16,7 @@ test('daily completion updates progress and remains saved after reload', async (
   await expect(page.locator('.summary-ring')).toHaveText('10%');
 });
 
-test('minimum Foresite session, goals and journals are usable on mobile', async ({ page }) => {
+test('focus sessions, weekly goals and notes are usable on mobile', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Start a session' }).click();
   await page.getByLabel(/Session length/).selectOption('30');
@@ -22,19 +27,12 @@ test('minimum Foresite session, goals and journals are usable on mobile', async 
   await page.getByRole('button', { name: 'Routine', exact: true }).click();
   await expect(page.locator('.summary-ring')).toHaveText('10%');
   await page.getByRole('button', { name: 'Goals', exact: true }).click();
-  await expect(page.locator('.goal-card')).toHaveCount(8);
+  await expect(page.locator('.goal-card')).toHaveCount(4);
   await expect(page.getByText('Build the offline launch checklist')).toBeVisible();
-  await page.getByRole('button', { name: /Building in public/ }).click();
-  await page.getByPlaceholder(/small feature/).fill('A small progress update');
-  await page.getByRole('button', { name: 'Save content' }).click();
-  await page.locator('.status-select').selectOption('Published');
-  await expect(
-    page.locator('.goal-card').filter({ hasText: 'TikTok videos posted' }).locator('.goal-count'),
-  ).toContainText('1');
-  await page.getByRole('button', { name: /Learning journal/ }).click();
-  await page.getByPlaceholder('What did you notice?').fill('An educational market observation');
-  await page.getByRole('button', { name: 'Save journal entry' }).click();
-  await expect(page.getByText('An educational market observation')).toBeVisible();
+  const movement = page.locator('.goal-card').filter({ hasText: 'Movement sessions' });
+  await movement.locator('.quick-add').click();
+  await movement.getByRole('button', { name: 'Save' }).click();
+  await expect(movement.locator('.goal-count')).toContainText('1');
   await page.getByRole('button', { name: 'Insights', exact: true }).click();
   await expect(page.getByText('Consistency, in context')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -59,17 +57,17 @@ test('routine templates can be edited without losing prior check-ins', async ({ 
   await page.getByRole('button', { name: 'Routine', exact: true }).click();
   await page.locator('button.check').first().click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const row = page.locator('.setting-row').filter({ hasText: 'Foresite deep work' }).first();
+  const row = page.locator('.setting-row').filter({ hasText: 'Focus block' }).first();
   await row.getByRole('button', { name: 'Edit' }).click();
   await page
     .locator('.modal-card .form-label')
     .filter({ hasText: 'Activity' })
     .locator('input:not([type=checkbox])')
     .first()
-    .fill('Foresite build block');
+    .fill('Focus session block');
   await page.getByRole('button', { name: 'Save activity' }).click();
   await expect(
-    page.locator('.setting-row').filter({ hasText: 'Foresite build block' }).first(),
+    page.locator('.setting-row').filter({ hasText: 'Focus session block' }).first(),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Routine', exact: true }).click();
   await expect(page.locator('.summary-ring')).toHaveText('10%');
@@ -79,13 +77,13 @@ test('weekly reflections and their answers can be reopened', async ({ page }) =>
   await page.goto('/');
   await page.getByRole('button', { name: 'Goals', exact: true }).click();
   await page.getByRole('button', { name: /Open weekly review/ }).click();
-  await page.getByLabel('What did I ship this week?').fill('A reliable local save flow');
-  await page.getByLabel('How many customer conversations did I have?').fill('2');
+  await page.getByLabel('What went well this week?').fill('A reliable local save flow');
+  await page.getByLabel('What did I learn?').fill('A simpler plan works better');
   await page.getByRole('button', { name: 'Save this review' }).click();
   await expect(page.getByText('A reliable local save flow')).toBeVisible();
   await expect(page.getByText('YOUR WEEK, IN REVIEW')).toBeVisible();
   await page.getByRole('button', { name: /A reliable local save flow/ }).click();
-  await expect(page.getByLabel('What did I ship this week?')).toHaveValue('A reliable local save flow');
+  await expect(page.getByLabel('What went well this week?')).toHaveValue('A reliable local save flow');
 });
 
 test('one-time tasks appear only on their selected date', async ({ page }) => {
@@ -104,36 +102,27 @@ test('one-time tasks appear only on their selected date', async ({ page }) => {
   await expect(page.getByText('One-time errand')).toHaveCount(0);
 });
 
-test('goal quick-add records a published video and Settings explains reminders honestly', async ({
+test('goal quick-add records movement and Settings explains reminders honestly', async ({
   page,
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Goals', exact: true }).click();
-  const video = page.locator('.goal-card').filter({ hasText: 'TikTok videos posted' });
-  await video.locator('.quick-add').click();
-  await video.getByRole('button', { name: 'Save' }).click();
-  await expect(video.locator('.goal-count')).toContainText('1');
+  const movement = page.locator('.goal-card').filter({ hasText: 'Movement sessions' });
+  await movement.locator('.quick-add').click();
+  await movement.getByRole('button', { name: 'Save' }).click();
+  await expect(movement.locator('.goal-count')).toContainText('1');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByText(/Scheduled notifications are not active/)).toBeVisible();
   await expect(page.getByText('Not active', { exact: true })).toBeVisible();
 });
 
-test('savings transfer is due only in the configured payday week', async ({ page }) => {
+test('weekly goal quick-add updates its progress', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Goals', exact: true }).click();
-  const savings = page.locator('.goal-card').filter({ hasText: 'Savings transfer' });
-  await expect(savings).toContainText('Set your next payday in Settings');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const today = await page.evaluate(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  });
-  await page.locator('.payday-input').fill(today);
-  await page.getByRole('button', { name: 'Goals', exact: true }).click();
-  await savings.locator('.quick-add').click();
-  await savings.getByRole('button', { name: 'Save' }).click();
-  await expect(savings.locator('.goal-count')).toContainText('1');
-  await expect(savings).toContainText('Target reached');
+  const focus = page.locator('.goal-card').filter({ hasText: 'Focus sessions' });
+  await focus.locator('.quick-add').click();
+  await focus.getByRole('button', { name: 'Save' }).click();
+  await expect(focus.locator('.goal-count')).toContainText('1');
 });
 
 test('backup export contains the versioned local data collections', async ({ page }) => {
