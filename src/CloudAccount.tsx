@@ -34,6 +34,12 @@ function hasLocalData(snapshot: LocalSnapshot) {
   );
 }
 
+function hasLocalContent(snapshot: LocalSnapshot) {
+  return snapshot.activities.length + snapshot.records.length + snapshot.entries.length > 0;
+}
+
+const baselineKey = (userId: string) => `foresite-sync-baseline:${userId}`;
+
 function downloadSnapshot(snapshot: LocalSnapshot, name: string) {
   const backup = { formatVersion: 1, appVersion: '1.0.0', exportedAt: new Date().toISOString(), ...snapshot };
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -70,6 +76,7 @@ export default function CloudAccount({
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<AuthMode>('signIn');
   const [userEmail, setUserEmail] = useState('');
+  const [userId, setUserId] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,10 +94,14 @@ export default function CloudAccount({
     if (!supabase) return;
     let alive = true;
     void supabase.auth.getSession().then(({ data }) => {
-      if (alive) setUserEmail(data.session?.user.email || '');
+      if (alive) {
+        setUserEmail(data.session?.user.email || '');
+        setUserId(data.session?.user.id || '');
+      }
     });
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       setUserEmail(session?.user.email || '');
+      setUserId(session?.user.id || '');
       if (event === 'PASSWORD_RECOVERY') setMode('newPassword');
       if (!session) {
         setRemote(null);
@@ -119,22 +130,27 @@ export default function CloudAccount({
     try {
       const [cloudSnapshot, local] = await Promise.all([getCloudSnapshot(), readLocal()]);
       const localExists = hasLocalData(local);
+      const localHash = await snapshotHash(local);
+      const cloudHash = cloudSnapshot ? await snapshotHash(cloudSnapshot.payload) : null;
+      const baseline = userId ? localStorage.getItem(baselineKey(userId)) : null;
       setRemote(cloudSnapshot);
       setRevision(cloudSnapshot?.revision ?? 0);
       setLocalHasData(localExists);
       if (!cloudSnapshot && !localExists) {
         setResolved(true);
         setMessage('Your account is ready. Your data stays on this device until you choose to sync it.');
-      } else if (cloudSnapshot && !localExists) {
+      } else if (cloudSnapshot && (!localExists || !hasLocalContent(local) || localHash === baseline)) {
         suppressChange.current = true;
         await replaceLocal(cloudSnapshot.payload);
         onLocalChange();
         setLocalHasData(hasLocalData(cloudSnapshot.payload));
         setResolved(true);
-        setMessage('Your account data is now available on this device.');
+        if (userId && cloudHash) localStorage.setItem(baselineKey(userId), cloudHash);
+        setMessage(localExists ? 'Updated this device with the latest account data.' : 'Your account data is now available on this device.');
       } else if (cloudSnapshot) {
-        if ((await snapshotHash(local)) === (await snapshotHash(cloudSnapshot.payload))) {
+        if (localHash === cloudHash) {
           setResolved(true);
+          if (userId && cloudHash) localStorage.setItem(baselineKey(userId), cloudHash);
           setMessage('This device already matches your account copy.');
         } else {
           setMessage('This device and your account both have data. Choose which copy to keep.');
@@ -154,7 +170,7 @@ export default function CloudAccount({
     void inspectAccount();
     // An account switch always needs an explicit local/cloud comparison.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userEmail]);
+  }, [userId]);
 
   const authSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -251,6 +267,7 @@ export default function CloudAccount({
       });
       if (verificationError) throw verificationError;
       localStorage.removeItem('foresite-sync-request');
+      if (userId) localStorage.setItem(baselineKey(userId), sourceHash);
       setRemote({ revision: result.revision, payload: result.payload, updatedAt: new Date().toISOString() });
       setRevision(result.revision);
       setLocalHasData(hasLocalData(payload));
@@ -281,6 +298,7 @@ export default function CloudAccount({
       suppressChange.current = true;
       await replaceLocal(latest.payload);
       onLocalChange();
+      if (userId) localStorage.setItem(baselineKey(userId), await snapshotHash(latest.payload));
       setRemote(latest);
       setRevision(latest.revision);
       setLocalHasData(hasLocalData(latest.payload));
@@ -331,6 +349,36 @@ export default function CloudAccount({
     // Local writes signal their changes; remote/revision refs are intentionally read at event time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userEmail, resolved, remote?.revision]);
+
+  useEffect(() => {
+    if (!userId || !resolved) return;
+    let checking = false;
+    const checkForRemoteChanges = async () => {
+      if (checking || syncRunning.current || document.visibilityState !== 'visible') return;
+      checking = true;
+      try {
+        const latest = await getCloudSnapshot();
+        if ((latest?.revision ?? 0) !== (remote?.revision ?? 0)) await inspectAccount();
+      } catch (reason) {
+        setFailure(reason);
+      } finally {
+        checking = false;
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void checkForRemoteChanges();
+    };
+    const timer = window.setInterval(() => void checkForRemoteChanges(), 20_000);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    // Poll only while the account is resolved; inspectAccount handles conflict decisions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, resolved, remote?.revision]);
 
   const signOut = async () => {
     setBusy(true);
