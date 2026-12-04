@@ -32,7 +32,6 @@ export default function AIAssistant({
 }) {
   const [task, setTask] = useState<Task>('routine_draft');
   const [question, setQuestion] = useState('');
-  const [consent, setConsent] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -62,12 +61,11 @@ export default function AIAssistant({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!supabase || !signedIn || !consent) return;
+    if (!supabase || !signedIn) return;
     setBusy(true);
     setError('');
     setAnswer('');
     setDraft(null);
-    setConsent(false);
     const submittedDate = date;
     const requestId = crypto.randomUUID();
     const requestTimeout = AbortSignal.timeout(55000);
@@ -175,7 +173,6 @@ export default function AIAssistant({
       onApplied();
       setDraft(null);
       setQuestion('');
-      setConsent(false);
     } catch {
       setError('Could not save this plan. Your existing routine is unchanged; please try again.');
     }
@@ -192,7 +189,6 @@ export default function AIAssistant({
           <h2 id="ai-heading">Make a plan for the day you actually have.</h2>
           <p>Share what’s changed. Gemini will shape a draft around your time and energy.</p>
         </div>
-        <span className="ai-powered"><span /> Powered by Gemini</span>
       </div>
       {!cloudConfigured ? (
         <div className="ai-state"><p>AI planning needs an account connection first.</p></div>
@@ -264,20 +260,19 @@ export default function AIAssistant({
               rows={5}
               required
             />
-            <div className="ai-privacy"><ShieldCheck size={16} /><p>Your message goes to Gemini. Your routine, check-ins, notes, and journal entries stay private.</p></div>
+            <div className="ai-privacy">
+              <ShieldCheck size={16} />
+              <p>
+                Submitting a plan sends its date and your message to Google Gemini; coaching sends your
+                question and recent activity counts. Your routine, check-ins, notes, and journal entries stay
+                private.
+              </p>
+            </div>
             <div className="ai-submit-row">
-              <label className="ai-consent">
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(event) => setConsent(event.target.checked)}
-                />
-                <span>I agree to send this message to Google Gemini.</span>
-              </label>
               <button
                 className="button ai-submit"
                 type="submit"
-                disabled={busy || !consent || question.trim().length < 3}
+                disabled={busy || question.trim().length < 3}
               >
                 {busy ? 'Planning…' : task === 'coach' ? 'Ask the coach' : 'Build my day'}
                 {!busy && <ChevronRight size={16} />}

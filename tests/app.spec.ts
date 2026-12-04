@@ -5,6 +5,18 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('button', { name: 'Use the sample routine' }).click();
 });
 
+test('home removes unused card menus and emphasizes the streak', async ({ page }) => {
+  await expect(page.locator('.progress-card .card-heading svg')).toHaveCount(0);
+  await expect(page.locator('.foresite-card .focus-top .icon-button')).toHaveCount(0);
+  await expect(page.locator('.streak-fire')).toHaveAttribute('width', '28');
+  await expect(page.locator('.streak')).toContainText('day streak');
+});
+
+test('plan page removes the Gemini badge and consent checkbox', async ({ page }) => {
+  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  await expect(page.locator('.ai-powered, .ai-consent')).toHaveCount(0);
+});
+
 test('daily completion updates progress and remains saved after reload', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Routine', exact: true }).click();
@@ -23,7 +35,8 @@ test('focus sessions, weekly goals and notes are usable on mobile', async ({ pag
   await page.getByLabel('What did you work on?').fill('Build the offline launch checklist');
   await page.getByLabel('What moved forward?').fill('Saved the release checklist locally');
   await page.getByRole('button', { name: 'Save session' }).click();
-  await expect(page.locator('.streak')).toContainText('1 sessions this week');
+  await expect(page.locator('.streak')).toContainText('1');
+  await expect(page.locator('.streak')).toContainText('day streak');
   await page.getByRole('button', { name: 'Routine', exact: true }).click();
   await expect(page.locator('.summary-ring')).toHaveText('10%');
   await page.getByRole('button', { name: 'Goals', exact: true }).click();
@@ -112,8 +125,10 @@ test('goal quick-add records movement and Settings explains reminders honestly',
   await movement.getByRole('button', { name: 'Save' }).click();
   await expect(movement.locator('.goal-count')).toContainText('1');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByText(/Scheduled notifications are not active/)).toBeVisible();
-  await expect(page.getByText('Not active', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/Connect a Supabase account to use push reminders|Sign in to manage reminders/),
+  ).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Routine notifications' })).toBeDisabled();
 });
 
 test('weekly goal quick-add updates its progress', async ({ page }) => {

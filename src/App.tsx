@@ -11,7 +11,6 @@ import {
   Home,
   Lightbulb,
   Menu,
-  MoreHorizontal,
   Plus,
   Settings,
   Shield,
@@ -29,6 +28,8 @@ import {
   X,
 } from 'lucide-react';
 import { db, seed, iso, weekStart, uid, type Activity as RoutineActivity, type RecordItem } from './db';
+import { cloudConfigured, supabase } from './cloud';
+import { disablePushReminders, enablePushReminders, pushConfigured, refreshPushSchedule } from './push';
 import {
   makeRecommendation,
   dailyProgress,
@@ -87,7 +88,14 @@ export default function App() {
     [win, setWin] = useState(''),
     [dark, setDark] = useState(true),
     [chartRange, setChartRange] = useState(7),
-    [accountMounted, setAccountMounted] = useState(false);
+    [accountMounted, setAccountMounted] = useState(false),
+    [notificationsEnabled, setNotificationsEnabled] = useState(
+      localStorage.getItem('foresite-push-enabled') === 'true',
+    ),
+    [signedIn, setSignedIn] = useState(false),
+    [reminderBusy, setReminderBusy] = useState(false),
+    [reminderMessage, setReminderMessage] = useState(''),
+    [reminderError, setReminderError] = useState(false);
   const today = iso();
   const selected = new Date(`${date}T12:00:00`);
   const day = ((selected.getDay() + 6) % 7) + 1;
@@ -130,6 +138,14 @@ export default function App() {
   useEffect(() => {
     if (tab === 'Settings') setAccountMounted(true);
   }, [tab]);
+  useEffect(() => {
+    if (!supabase) return;
+    void supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)));
+    const { data } = supabase.auth.onAuthStateChange((_event, session) =>
+      setSignedIn(Boolean(session)),
+    );
+    return () => data.subscription.unsubscribe();
+  }, []);
   const greeting =
     new Date().getHours() < 12
       ? 'Good morning'
@@ -142,6 +158,7 @@ export default function App() {
     setEntries(await db.entries.toArray());
     const saved = (await db.settings.get('app')) || { id: 'app', theme: 'dark' };
     setSettings(saved);
+    setNotificationsEnabled(localStorage.getItem('foresite-push-enabled') === 'true');
     setDark(saved.theme !== 'light');
     const w = await db.entries.get(`win-${today}`);
     setWin(w?.description || '');
@@ -215,6 +232,45 @@ export default function App() {
     await db.settings.put({ ...settings, id: 'app', theme: value ? 'dark' : 'light' });
     window.dispatchEvent(new Event('local-data-changed'));
   };
+  const toggleNotifications = async () => {
+    setReminderBusy(true);
+    setReminderError(false);
+    setReminderMessage('');
+    try {
+      if (notificationsEnabled) {
+        await disablePushReminders();
+        localStorage.removeItem('foresite-push-enabled');
+        setNotificationsEnabled(false);
+        setReminderMessage('Routine reminders are off.');
+      } else {
+        await enablePushReminders(activities);
+        localStorage.setItem('foresite-push-enabled', 'true');
+        setNotificationsEnabled(true);
+        setReminderMessage('Routine reminders are on for this device.');
+      }
+    } catch (reason) {
+      setReminderError(true);
+      setReminderMessage(
+        reason instanceof Error ? reason.message : 'Could not update push reminders. Please try again.',
+      );
+    } finally {
+      setReminderBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!notificationsEnabled || !signedIn || !activities.length) return;
+    let active = true;
+    void refreshPushSchedule(activities).catch((reason) => {
+      if (!active) return;
+      setReminderError(true);
+      setReminderMessage(
+        reason instanceof Error ? reason.message : 'Could not update the reminder schedule.',
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [activities, notificationsEnabled, signedIn]);
   const title =
     tab === 'Home'
       ? 'Your rhythm'
@@ -300,7 +356,6 @@ export default function App() {
               <div className="card progress-card">
                 <div className="card-heading">
                   <span className="eyebrow">TODAY, SO FAR</span>
-                  <MoreHorizontal size={18} />
                 </div>
                 <div className="ring-wrap">
                   <svg viewBox="0 0 150 150" className="ring">
@@ -342,9 +397,6 @@ export default function App() {
                     <Code2 size={17} />
                   </span>
                   <span className="badge">DAILY FOCUS</span>
-                  <button className="icon-button">
-                    <MoreHorizontal size={18} />
-                  </button>
                 </div>
                 <div className="focus-overline">TODAY’S FOCUS</div>
                 <h2>{focusActivity?.title || 'Make room for what matters.'}</h2>
@@ -355,9 +407,11 @@ export default function App() {
                 </p>
                 <div className="focus-footer">
                   <span className="streak">
-                    <Flame size={14} />{' '}
-                    {records.filter((r) => r.category === 'foresite' && weekStart(r.date) === week).length}{' '}
-                    sessions this week
+                    <Flame className="streak-fire" size={28} aria-hidden="true" />
+                    <span>
+                      <strong>{streak(records)}</strong>
+                      <small>day streak</small>
+                    </span>
                   </span>
                   <button
                     className="button primary"
@@ -1000,19 +1054,43 @@ export default function App() {
                     )}
                   </button>
                 </div>
-                <div className="setting-row">
+                <div className="setting-row reminder-setting-row">
                   <div>
                     <strong>Reminders</strong>
                     <small>
-                      Unavailable in this version. Scheduled notifications are not active on this device.
+                      {!cloudConfigured
+                        ? 'Connect a Supabase account to use push reminders'
+                        : !signedIn
+                          ? 'Sign in to manage reminders for this device'
+                          : !pushConfigured
+                            ? 'Push delivery has not been configured for this deployment'
+                            : 'Push for required activities; schedule stays with your account'}
                     </small>
                   </div>
-                  <span className="unavailable-badge">Not active</span>
+                  <button
+                    className={`switch ${notificationsEnabled ? 'on' : ''}`}
+                    role="switch"
+                    aria-checked={notificationsEnabled}
+                    aria-label="Routine notifications"
+                    disabled={reminderBusy || (!signedIn && !notificationsEnabled)}
+                    onClick={() => void toggleNotifications()}
+                  >
+                    <span />
+                  </button>
                 </div>
                 <p className="notice">
-                  <Heart size={15} /> Your routine works fully without notifications. No permission is
-                  requested and no reminder will be sent.
+                  <Heart size={15} /> When enabled, reminders can arrive while the app is closed. Sign-in,
+                  browser support, and notification permission are required.
+                  {notificationsEnabled ? ' Disable them here or in device settings.' : ''}
                 </p>
+                {reminderMessage && (
+                  <p
+                    className={reminderError ? 'reminder-feedback error' : 'reminder-feedback'}
+                    role={reminderError ? 'alert' : 'status'}
+                  >
+                    {reminderMessage}
+                  </p>
+                )}
               </SettingSection>
               <SettingSection
                 icon={<Upload />}
@@ -1253,13 +1331,16 @@ function SettingSection({ icon, title, sub, children }: any) {
   );
 }
 function streak(records: RecordItem[]) {
-  let n = 0,
-    d = new Date();
+  let n = 0;
+  const d = new Date();
+  const completedOn = (date: string) =>
+    records.some(
+      (record) =>
+        record.date === date && (record.status === 'completed' || record.status === 'minimum'),
+    );
+  if (!completedOn(iso(d))) d.setDate(d.getDate() - 1);
   while (n < 365) {
-    const ds = iso(d),
-      done = records.some((r) => r.date === ds && (r.status === 'completed' || r.status === 'minimum'));
-    if (!done && n > 0) break;
-    if (!done) break;
+    if (!completedOn(iso(d))) break;
     n++;
     d.setDate(d.getDate() - 1);
   }

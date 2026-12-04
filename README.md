@@ -16,19 +16,21 @@ npm run build
 npm run preview
 ```
 
-Copy `.env.example` to `.env` and add a Supabase URL and publishable key to enable accounts locally. Apply the migrations to a development Supabase project and deploy the Edge Functions before trying account sync or AI. See [Supabase and AI setup](SUPABASE_SETUP.md).
+Copy `.env.example` to `.env` and add a Supabase URL and publishable key to enable accounts locally. Apply the migrations to a development Supabase project and deploy the Edge Functions before trying account sync, AI, or push reminders. Push reminders also require VAPID configuration. See [Supabase and AI setup](SUPABASE_SETUP.md).
 
 ## Data and privacy
 
 Routine data is saved locally first and remains available offline. Cloud sync is optional. The app checks for conflicts before replacing a different account snapshot, and it keeps local records and backups available. Export a backup regularly; clearing site data can erase the local copy.
 
-AI features are opt-in. Daily planning sends the selected date and the description entered for that plan; coaching sends the user's question and activity counts only. Routine data, check-ins, journal entries and private notes are not sent. Each request requires consent and an authenticated account. The generated reply is kept in the user's account usage record for safe retries. Provider keys are kept in server-side Supabase secrets.
+AI features are opt-in. Submitting a daily plan sends the selected date and the description entered for that plan; coaching sends the user's question and recent activity counts only. Routine data, check-ins, journal entries and private notes are not sent. The planner explains what is sent before submission and requires an authenticated account. The generated reply is kept in the user's account usage record for safe retries. Provider keys are kept in server-side Supabase secrets.
+
+Push reminders are optional and device-specific. After enabling them, active required activities are sent to the browser's push service with their scheduled time and title. A signed-in account is needed to store the subscription and schedule. Browser push itself is free, but Supabase usage is subject to the project's plan quotas.
 
 ## Deploy
 
-The app builds to static files in `dist/`. `netlify.toml` and `vercel.json` contain the build, SPA fallback, and service-worker cache settings. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the hosting provider's build environment. Deploy the database migrations and Edge Functions to the same Supabase project. Set Auth redirect URLs and Edge Function secrets before inviting users. Follow [the deployment setup steps](SUPABASE_SETUP.md) and validate on a development project first.
+The app builds to static files in `dist/`. `netlify.toml` and `vercel.json` contain the build, SPA fallback, and service-worker cache settings. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_VAPID_PUBLIC_KEY` in the hosting provider's build environment. Deploy the database migrations and Edge Functions to the same Supabase project. Set Auth redirect URLs and Edge Function secrets before inviting users. Follow [the deployment setup steps](SUPABASE_SETUP.md) and validate on a development project first.
 
-The PWA needs HTTPS for installation and service-worker features. Open the deployed site in Safari on iPhone, let the first visit finish, then choose **Share → Add to Home Screen**. Reminders remain unavailable and no notification permission is requested.
+The PWA needs HTTPS for installation and service-worker features. Open the deployed site in Safari on iPhone, let the first visit finish, then choose **Share → Add to Home Screen**. Push reminders also require browser support and notification permission.
 
 ## Checks
 

@@ -478,6 +478,12 @@
     "ai-assistant": {
       "verify_jwt": true
     },
+    "manage-push-reminders": {
+      "verify_jwt": true
+    },
+    "send-push-reminders": {
+      "verify_jwt": false
+    },
     "delete-account": {
       "verify_jwt": true
     }

@@ -342,10 +342,28 @@ h3 {
 .streak {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 9px;
   font-size: 10px;
   color: #c5a56b;
   white-space: nowrap;
+}
+.streak-fire {
+  color: #ff9a3d;
+  filter: drop-shadow(0 0 7px rgba(255, 133, 52, 0.45));
+  flex: none;
+}
+.streak > span {
+  display: grid;
+  gap: 1px;
+}
+.streak strong {
+  color: #ffd28b;
+  font-size: 20px;
+  line-height: 1;
+}
+.streak small {
+  font-size: 9px;
+  color: #c5a56b;
 }
 .button {
   display: inline-flex;
@@ -1245,24 +1263,6 @@ h3 {
   font-size: 12px;
   line-height: 1.55;
 }
-.ai-powered {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  padding: 7px 10px;
-  color: var(--muted);
-  font-size: 10px;
-}
-.ai-powered span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--mint);
-  box-shadow: 0 0 9px rgba(81, 209, 170, 0.5);
-}
 .ai-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 230px;
@@ -1412,21 +1412,8 @@ h3 {
 .ai-submit-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 15px;
-}
-.ai-consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.5;
-}
-.ai-consent input {
-  flex: none;
-  margin: 1px 0 0;
-  accent-color: var(--accent);
 }
 .ai-submit {
   display: inline-flex;
@@ -1688,6 +1675,14 @@ h3 {
   background: #3b4653;
   padding: 2px;
 }
+.switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.switch:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
 .switch span {
   display: block;
   width: 15px;
@@ -1713,6 +1708,15 @@ h3 {
 .notice svg {
   color: var(--mint);
   flex: none;
+}
+.reminder-feedback {
+  margin: 8px 0 0;
+  color: var(--mint);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.reminder-feedback.error {
+  color: #ff9a88;
 }
 .privacy-note {
   display: flex;
@@ -1962,7 +1966,14 @@ h3 {
     padding: 7px 9px;
   }
   .streak {
-    font-size: 9px;
+    font-size: 11px;
+  }
+  .streak-fire {
+    width: 25px;
+    height: 25px;
+  }
+  .streak strong {
+    font-size: 18px;
   }
   .insight-row {
     gap: 10px;
@@ -2014,7 +2025,14 @@ h3 {
     font-size: 9px;
   }
   .streak {
-    font-size: 8px;
+    font-size: 10px;
+  }
+  .streak-fire {
+    width: 22px;
+    height: 22px;
+  }
+  .streak strong {
+    font-size: 16px;
   }
   .section-head {
     align-items: flex-start;
@@ -2032,9 +2050,6 @@ h3 {
   .ai-header {
     flex-wrap: wrap;
     gap: 12px;
-  }
-  .ai-powered {
-    margin-left: 60px;
   }
   .ai-task-switch {
     grid-template-columns: minmax(0, 1fr);
